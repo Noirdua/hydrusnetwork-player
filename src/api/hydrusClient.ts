@@ -260,7 +260,7 @@ export class HydrusClient {
       if (cached !== undefined) return cached
     }
 
-    const url = this.buildApiUrl('/get_files/file_metadata', { file_id: fileId }, this.cfg.forceApiKeyInQuery ?? false)
+    const url = this.buildApiUrl('/get_files/file_metadata', { file_id: fileId, hide_service_keys_tags: 'false' }, this.cfg.forceApiKeyInQuery ?? false)
     const headers = this.getHeaders(!(this.cfg.forceApiKeyInQuery ?? false))
     const res = await this.fetchWithAuthRetry(url, { method: 'GET', headers, signal, ...(refresh ? { cache: 'no-store' as const } : {}) })
 
@@ -285,6 +285,7 @@ export class HydrusClient {
     const url = this.buildApiUrl('/get_files/file_metadata', {
       file_ids: JSON.stringify(fileIds),
       include_services_object: 'false',
+      hide_service_keys_tags: 'false',
     }, this.cfg.forceApiKeyInQuery ?? false)
     const headers = this.getHeaders(!(this.cfg.forceApiKeyInQuery ?? false))
     const res = await this.fetchWithAuthRetry(url, { method: 'GET', headers, signal, ...(refresh ? { cache: 'no-store' as const } : {}) })

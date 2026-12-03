@@ -143,10 +143,10 @@ async function syncLibraryCacheNow(servers: LibrarySyncServer[], options: { targ
               serverName: server.name || server.host,
               title: extractTitleFromTags(tags) || '',
               artist: isBook
-                ? (extractNamespaceValue(tags, 'author') || extractNamespaceValue(tags, 'creator') || undefined)
-                : (extractNamespaceValue(tags, 'artist') || undefined),
+                ? (extractNamespaceValue(tags, 'author') || extractNamespaceValue(tags, 'creator') || extractNamespaceValue(tags, 'artist') || undefined)
+                : (extractNamespaceValue(tags, 'artist') || extractNamespaceValue(tags, 'author') || extractNamespaceValue(tags, 'creator') || undefined),
               album: isBook
-                ? (extractNamespaceValue(tags, 'series') || extractNamespaceValue(tags, 'collection') || undefined)
+                ? (extractNamespaceValue(tags, 'series') || extractNamespaceValue(tags, 'collection') || extractNamespaceValue(tags, 'album') || undefined)
                 : (extractNamespaceValue(tags, 'album') || undefined),
               tags: tags.length ? tags : undefined,
               url: client.getFileUrl(fileId),

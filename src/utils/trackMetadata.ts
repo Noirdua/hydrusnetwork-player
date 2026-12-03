@@ -89,7 +89,7 @@ export function buildHydrusDownloadMetadata(track: Track, details?: HydrusFileDe
 
   return {
     title: extractTitleFromTags(tags) || undefined,
-    artist: extractNamespaceValue(tags, 'artist') ?? undefined,
+    artist: extractNamespaceValue(tags, 'artist') ?? extractNamespaceValue(tags, 'author') ?? extractNamespaceValue(tags, 'creator') ?? undefined,
     album: extractNamespaceValue(tags, 'album') ?? undefined,
     trackNumber: extractNamespaceValue(tags, 'track') ?? undefined,
   }

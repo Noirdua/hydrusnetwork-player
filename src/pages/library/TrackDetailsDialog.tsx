@@ -19,6 +19,8 @@ import {
   getTrackKindLabel,
 } from './libraryHelpers'
 import { handleLibraryImageError } from './LibraryLists'
+import { extractTitleFromTags } from '../../api/hydrusClient'
+import type { EmbeddedAudioTags } from '../../utils/embeddedAudioTags'
 
 function groupDetailTags(tags: string[]) {
   const byNamespace = new Map<string, { tag: string; label: string }[]>()
@@ -65,6 +67,7 @@ type TrackDetailsDialogProps = {
   onOpenWeb: () => void
   onDownload: () => void
   onTagSearch: (tag: string) => void
+  embeddedTags?: EmbeddedAudioTags | null
 }
 
 export default function TrackDetailsDialog({
@@ -83,6 +86,7 @@ export default function TrackDetailsDialog({
   onOpenWeb,
   onDownload,
   onTagSearch,
+  embeddedTags,
 }: TrackDetailsDialogProps) {
   const mergedTrack = track ? (details ? { ...track, ...details } : track) : null
   const canReadInThorium = mergedTrack ? isThoriumReadableTrack(mergedTrack) : false
@@ -216,6 +220,20 @@ export default function TrackDetailsDialog({
                     </Box>
                   )
                   : <Typography variant="body2">No tags available.</Typography>}
+              </Box>
+
+              <Box sx={{ width: '100%' }}>
+                <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700 }}>Tag debug</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  {`Hydrus tags: ${(details?.rawTags || details?.tags || track.tags || []).length}. Resolved title tag: ${extractTitleFromTags(details?.tags || track.tags) || 'none'}. Embedded title: ${embeddedTags?.title || 'none'}.`}
+                </Typography>
+                {(details?.rawTags || details?.tags || track.tags || []).length > 0 ? (
+                  <Box component="pre" className="themed-scroll" sx={{ m: 0, p: 1.25, maxHeight: 220, overflow: 'auto', borderRadius: 2, bgcolor: 'rgba(0,0,0,0.28)', border: '1px solid rgba(255,255,255,0.08)', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 12 }}>
+                    {(details?.rawTags || details?.tags || track.tags || []).join('\n')}
+                  </Box>
+                ) : (
+                  <Typography variant="body2">Hydrus returned no tags for this file. If another app shows `$title`, that value is embedded file metadata and is listed above when it can be read.</Typography>
+                )}
               </Box>
             </Box>
           )}

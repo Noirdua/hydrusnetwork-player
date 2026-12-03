@@ -43,6 +43,9 @@ import { buildNestedCatalog, resolveViewLayout, sliceNestedCatalog, viewLayoutKe
 import { EntryList, handleLibraryImageError, TrackGrid, TrackTable, type TrackInteractionProps } from './library/LibraryLists'
 import TrackDetailsDialog from './library/TrackDetailsDialog'
 import { useLibraryCache } from './library/useLibraryCache'
+import { extractNamespaceValue } from '../utils/extractNamespaceValue'
+import { isTrackTitleUsable } from '../utils/trackMetadata'
+import { fetchEmbeddedAudioTags, hasEmbeddedAudioTags, type EmbeddedAudioTags } from '../utils/embeddedAudioTags'
 
 type Props = {
   mediaSection: MediaSection
@@ -81,6 +84,8 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
   const visibleMediaInfoAbortRef = useRef<AbortController | null>(null)
   const detailsAbortRef = useRef<AbortController | null>(null)
   const attemptedMediaInfoKeysRef = useRef(new Set<string>())
+  const attemptedTitleKeysRef = useRef(new Set<string>())
+  const inFlightTitleKeysRef = useRef(new Set<string>())
   const inFlightMediaInfoKeysRef = useRef(new Set<string>())
   const serversRef = useRef(servers)
   serversRef.current = servers
@@ -92,6 +97,7 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [detailsLoading, setDetailsLoading] = useState(false)
   const [detailsError, setDetailsError] = useState<string | null>(null)
+  const [detailsEmbedded, setDetailsEmbedded] = useState<EmbeddedAudioTags | null>(null)
   const syncingSectionViewRef = useRef(false)
   const sectionConfig = SECTION_CONFIG[mediaSection]
   const namespacePresentation = getTrackNamespacePresentation(mediaSection)
@@ -255,6 +261,7 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
     setDetailsOpen(false)
     setDetailsLoading(false)
     setDetailsError(null)
+    setDetailsEmbedded(null)
   }
 
   const handleDetailsTagSearch = (tag: string) => {
@@ -269,6 +276,7 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
     setDetailsLoading(true)
     setDetailsError(null)
     setDetailsData(null)
+    setDetailsEmbedded(null)
 
     try { detailsAbortRef.current?.abort() } catch {}
     const controller = new AbortController()
@@ -288,9 +296,41 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
         return
       }
 
-      const details = await getHydrusClient(server).getFileDetails(track.fileId, controller.signal)
+      const details = await getHydrusClient(server).getFileDetails(track.fileId, controller.signal, { refresh: true })
       if (controller.signal.aborted) return
+      const tagTitle = extractTitleFromTags(details.tags)
+      let embedded: EmbeddedAudioTags | null = null
+      if (!tagTitle && track.url) {
+        try {
+          embedded = await fetchEmbeddedAudioTags(track.url, controller.signal)
+        } catch (error: unknown) {
+          if (error instanceof Error && error.name === 'AbortError') return
+        }
+      }
+      if (controller.signal.aborted) return
+      setDetailsEmbedded(hasEmbeddedAudioTags(embedded) ? embedded : null)
       setDetailsData(details)
+      const resolvedTitle = tagTitle || embedded?.title || ''
+      if (resolvedTitle || details.tags.length) {
+        cacheTracks([{
+          serverId: track.serverId,
+          fileId: track.fileId,
+          title: resolvedTitle || track.title,
+          artist: details.tags.length
+            ? (extractNamespaceValue(details.tags, 'artist') || extractNamespaceValue(details.tags, 'author') || embedded?.artist || track.artist)
+            : (embedded?.artist || track.artist),
+          album: extractNamespaceValue(details.tags, 'album') || embedded?.album || track.album,
+          tags: details.tags.length ? details.tags : track.tags,
+        }])
+      }
+      console.info('[library-tags]', {
+        fileId: track.fileId,
+        resolvedTitle: resolvedTitle || null,
+        tagTitle,
+        embedded,
+        rawTags: details.rawTags || [],
+        tags: details.tags,
+      })
       setDetailsLoading(false)
     } catch (error: unknown) {
       if (error instanceof Error && error.name === 'AbortError') return
@@ -522,6 +562,8 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
     visibleMediaInfoAbortRef.current = controller
     inFlightMediaInfoKeysRef.current.clear()
     attemptedMediaInfoKeysRef.current.clear()
+    attemptedTitleKeysRef.current.clear()
+    inFlightTitleKeysRef.current.clear()
     return () => {
       controller.abort()
     }
@@ -604,6 +646,89 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
       cacheTracks(updatedTracks)
     })()
   }, [cacheTracks, serverCredentialsKey, visibleRenderedTracks])
+
+  useEffect(() => {
+    const controller = visibleMediaInfoAbortRef.current
+    if (!controller || controller.signal.aborted) return
+
+    const candidates = visibleRenderedTracks.filter((track) => {
+      const cacheKey = getTrackCacheKey(track.serverId, track.fileId)
+      if (!cacheKey || !track.url || attemptedTitleKeysRef.current.has(cacheKey) || inFlightTitleKeysRef.current.has(cacheKey)) return false
+      if (isTrackTitleUsable(track.title)) return false
+      inFlightTitleKeysRef.current.add(cacheKey)
+      return true
+    })
+    if (candidates.length === 0) return
+
+    void (async () => {
+      const updatedTracks: Array<Partial<Track> & Pick<Track, 'serverId' | 'fileId'>> = []
+      try {
+        const byServer = new Map<string, Track[]>()
+        for (const track of candidates) {
+          if (!track.serverId) continue
+          const list = byServer.get(track.serverId) || []
+          list.push(track)
+          byServer.set(track.serverId, list)
+        }
+
+        for (const [serverId, tracks] of byServer) {
+          if (controller.signal.aborted) return
+          const server = serversRef.current.find((candidate) => candidate.id === serverId)
+          if (!server) continue
+          const metadataMap = await getHydrusClient(server).getFilesMetadata(
+            tracks.map((track) => track.fileId!).filter((fileId) => Number.isFinite(fileId)),
+            4,
+            controller.signal,
+            { refresh: true },
+          )
+          if (controller.signal.aborted) return
+
+          for (const track of tracks) {
+            if (track.fileId == null || !track.serverId) continue
+            const cacheKey = getTrackCacheKey(track.serverId, track.fileId)
+            const metadata = metadataMap[track.fileId]
+            const tags = metadata?.tags?.length ? metadata.tags : (track.tags || [])
+            let title = extractTitleFromTags(tags) || ''
+            let artist = extractNamespaceValue(tags, 'artist') || extractNamespaceValue(tags, 'author') || extractNamespaceValue(tags, 'creator') || track.artist
+            let album = extractNamespaceValue(tags, 'album') || track.album
+            if (!title && (track.mediaKind === 'audio' || (track.mimeType || '').startsWith('audio/'))) {
+              try {
+                const embedded = await fetchEmbeddedAudioTags(track.url, controller.signal)
+                title = embedded?.title || ''
+                artist = artist || embedded?.artist
+                album = album || embedded?.album
+                if (embedded) {
+                  console.info('[library-tags] embedded fallback', { fileId: track.fileId, embedded, hydrusTags: tags })
+                }
+              } catch (error: unknown) {
+                if (error instanceof Error && error.name === 'AbortError') return
+              }
+            }
+            if (cacheKey) attemptedTitleKeysRef.current.add(cacheKey)
+            if (!title && tags === track.tags) continue
+            updatedTracks.push({
+              serverId: track.serverId,
+              fileId: track.fileId,
+              title: title || track.title,
+              artist,
+              album,
+              tags: tags.length ? tags : track.tags,
+              mimeType: metadata?.mimeType ?? track.mimeType,
+            })
+          }
+        }
+      } catch (error: unknown) {
+        if (error instanceof Error && error.name === 'AbortError') return
+      } finally {
+        for (const track of candidates) {
+          const cacheKey = getTrackCacheKey(track.serverId, track.fileId)
+          if (cacheKey) inFlightTitleKeysRef.current.delete(cacheKey)
+        }
+      }
+
+      if (!controller.signal.aborted && updatedTracks.length > 0) cacheTracks(updatedTracks)
+    })()
+  }, [cacheTracks, visibleRenderedTracks])
 
   const canLoadMore = isTrackLikeView
     ? shouldShowGroupedTracks
@@ -851,6 +976,7 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
         onOpenWeb={handleOpenWeb}
         onDownload={handleDownloadTrack}
         onTagSearch={handleDetailsTagSearch}
+        embeddedTags={detailsEmbedded}
       />
     </Box>
   )

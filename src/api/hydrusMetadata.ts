@@ -17,6 +17,7 @@ export type HydrusFileDetails = HydrusMediaInfo & {
   height?: number
   durationMs?: number
   tags: string[]
+  rawTags?: string[]
 }
 
 export function getFileMetadataEntry(data: unknown, fileId: number) {
@@ -187,8 +188,10 @@ function collectStringTags(value: unknown): string[] {
   return value.filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0)
 }
 
-function isCurrentTagStatus(status: string) {
-  return status === '0' || status === 'current' || Number(status) === 0
+function isVisibleTagStatus(status: string) {
+  if (status === '0' || status === '1' || status === 'current' || status === 'pending') return true
+  const numeric = Number(status)
+  return numeric === 0 || numeric === 1
 }
 
 function isTagStatusKey(status: string) {
@@ -201,7 +204,7 @@ function collectTagsFromStatusMap(statusMap: unknown): string[] {
   if (!statusMap || typeof statusMap !== 'object' || Array.isArray(statusMap)) return []
   const tags: string[] = []
   for (const [status, value] of Object.entries(statusMap as Record<string, unknown>)) {
-    if (!isCurrentTagStatus(status)) continue
+    if (!isVisibleTagStatus(status)) continue
     tags.push(...collectStringTags(value))
   }
   return tags
@@ -233,12 +236,24 @@ function collectTagsFromServiceMap(serviceMap: unknown): string[] {
 function extractTagsFromHydrusService(service: unknown): string[] {
   if (!service || typeof service !== 'object' || Array.isArray(service)) return []
   const record = service as { display_tags?: unknown; storage_tags?: unknown }
-  const display = collectTagsFromStatusMap(record.display_tags)
-  if (display.length) return display
-  return collectTagsFromStatusMap(record.storage_tags)
+  return Array.from(new Set([
+    ...collectTagsFromStatusMap(record.display_tags),
+    ...collectTagsFromStatusMap(record.storage_tags),
+  ]))
 }
 
-export function extractTagsFromFileObject(meta: unknown): string[] {
+export function normalizeHydrusTag(tag: string) {
+  const trimmed = tag.trim()
+  if (!trimmed.startsWith('$')) return trimmed
+  const separator = trimmed.indexOf(':')
+  return separator > 1 ? trimmed.slice(1) : trimmed
+}
+
+export function normalizeHydrusTags(tags: string[]) {
+  return Array.from(new Set(tags.map(normalizeHydrusTag).filter(Boolean)))
+}
+
+export function extractRawTagsFromFileObject(meta: unknown): string[] {
   if (!meta || typeof meta !== 'object') return []
   const record = meta as Record<string, unknown>
 
@@ -281,6 +296,10 @@ export function extractTagsFromFileObject(meta: unknown): string[] {
   return []
 }
 
+export function extractTagsFromFileObject(meta: unknown): string[] {
+  return normalizeHydrusTags(extractRawTagsFromFileObject(meta))
+}
+
 export function extractTagsFromMetadata(data: unknown, fileId: number): string[] {
   const entry = getFileMetadataEntry(data, fileId)
   if (entry) return extractTagsFromFileObject(entry)
@@ -292,7 +311,8 @@ export function extractFileDetailsFromMetadata(data: unknown, fileId: number): H
   if (!metadata || typeof metadata !== 'object') return { fileId, tags: [] }
   const fields = walkFileFields(metadata)
   const mediaInfo = mediaInfoFromFields(fields)
-  const tags = extractTagsFromMetadata(data, fileId)
+  const rawTags = extractRawTagsFromFileObject(metadata)
+  const tags = normalizeHydrusTags(rawTags)
 
   return {
     fileId,
@@ -303,12 +323,15 @@ export function extractFileDetailsFromMetadata(data: unknown, fileId: number): H
     height: fields.height || undefined,
     durationMs: fields.durationMs,
     tags,
+    rawTags,
   }
 }
 
 export function extractTitleFromTags(tags: string[] | null | undefined): string | null {
   if (!tags || tags.length === 0) return null
-  const candidates = tags.filter((tag) => /^title:/i.test(tag))
+  const candidates = tags
+    .map(normalizeHydrusTag)
+    .filter((tag) => /^title:/i.test(tag))
   if (candidates.length === 0) return null
   const values = candidates
     .map((tag) => {
