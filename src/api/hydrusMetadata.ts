@@ -18,6 +18,7 @@ export type HydrusFileDetails = HydrusMediaInfo & {
   durationMs?: number
   tags: string[]
   rawTags?: string[]
+  tagsPayload?: string
 }
 
 export function getFileMetadataEntry(data: unknown, fileId: number) {
@@ -233,13 +234,28 @@ function collectTagsFromServiceMap(serviceMap: unknown): string[] {
   return tags
 }
 
+function collectTagValues(value: unknown): string[] {
+  if (Array.isArray(value)) return collectStringTags(value)
+  return collectTagsFromStatusMap(value)
+}
+
 function extractTagsFromHydrusService(service: unknown): string[] {
   if (!service || typeof service !== 'object' || Array.isArray(service)) return []
   const record = service as { display_tags?: unknown; storage_tags?: unknown }
   return Array.from(new Set([
-    ...collectTagsFromStatusMap(record.display_tags),
-    ...collectTagsFromStatusMap(record.storage_tags),
+    ...collectTagValues(record.display_tags),
+    ...collectTagValues(record.storage_tags),
   ]))
+}
+
+function summarizeTagsPayload(tags: unknown) {
+  if (tags == null) return undefined
+  try {
+    const json = JSON.stringify(tags, null, 2)
+    return json.length > 12000 ? `${json.slice(0, 12000)}\n…` : json
+  } catch {
+    return String(tags)
+  }
 }
 
 export function normalizeHydrusTag(tag: string) {
@@ -256,44 +272,41 @@ export function normalizeHydrusTags(tags: string[]) {
 export function extractRawTagsFromFileObject(meta: unknown): string[] {
   if (!meta || typeof meta !== 'object') return []
   const record = meta as Record<string, unknown>
+  const tags: string[] = []
 
-  const tagsNode = record.tags && typeof record.tags === 'object' && !Array.isArray(record.tags) ? record.tags as Record<string, unknown> : null
-  if (tagsNode) {
-    const services = Object.values(tagsNode)
-    const combined = services.find((service) => {
-      if (!service || typeof service !== 'object') return false
-      const item = service as { type?: unknown; type_pretty?: unknown }
-      return item.type === 10 || String(item.type_pretty || '').includes('combined tag')
-    })
-    const combinedTags = extractTagsFromHydrusService(combined)
-    if (combinedTags.length) return Array.from(new Set(combinedTags))
-
-    const merged: string[] = []
-    for (const service of services) {
-      merged.push(...extractTagsFromHydrusService(service))
+  const tagsNode = record.tags
+  if (Array.isArray(tagsNode)) {
+    tags.push(...collectStringTags(tagsNode))
+  } else if (tagsNode && typeof tagsNode === 'object') {
+    const tagRecord = tagsNode as Record<string, unknown>
+    tags.push(...extractTagsFromHydrusService(tagRecord))
+    tags.push(...collectTagsFromStatusMap(tagRecord))
+    for (const service of Object.values(tagRecord)) {
+      if (Array.isArray(service)) {
+        tags.push(...collectStringTags(service))
+        continue
+      }
+      tags.push(...extractTagsFromHydrusService(service))
+      tags.push(...collectTagsFromStatusMap(service))
     }
-    if (merged.length) return Array.from(new Set(merged))
+    tags.push(...collectTagsFromServiceMap(tagRecord.service_keys_to_statuses_to_display_tags))
+    tags.push(...collectTagsFromServiceMap(tagRecord.service_names_to_statuses_to_display_tags))
+    tags.push(...collectTagsFromServiceMap(tagRecord.service_keys_to_statuses_to_storage_tags))
+    tags.push(...collectTagsFromServiceMap(tagRecord.service_keys_to_tags))
   }
 
-  const sources = [
-    tagsNode?.service_keys_to_statuses_to_display_tags,
-    tagsNode?.service_names_to_statuses_to_display_tags,
-    record.service_keys_to_statuses_to_display_tags,
-    record.service_names_to_statuses_to_display_tags,
-    tagsNode?.service_keys_to_statuses_to_storage_tags,
-    record.service_keys_to_statuses_to_storage_tags,
-    tagsNode?.service_keys_to_tags,
-    record.service_keys_to_tags,
-  ]
+  tags.push(...collectTagsFromServiceMap(record.service_keys_to_statuses_to_display_tags))
+  tags.push(...collectTagsFromServiceMap(record.service_names_to_statuses_to_display_tags))
+  tags.push(...collectTagsFromServiceMap(record.service_keys_to_statuses_to_storage_tags))
+  tags.push(...collectTagsFromServiceMap(record.service_keys_to_tags))
+  if (Array.isArray(record.file_tags)) tags.push(...collectStringTags(record.file_tags))
 
-  for (const source of sources) {
-    const collected = collectTagsFromServiceMap(source)
-    if (collected.length) return Array.from(new Set(collected))
-  }
+  return Array.from(new Set(tags))
+}
 
-  if (Array.isArray(record.tags)) return Array.from(new Set(collectStringTags(record.tags)))
-  if (Array.isArray(record.file_tags)) return Array.from(new Set(collectStringTags(record.file_tags)))
-  return []
+export function extractTagsPayload(meta: unknown) {
+  if (!meta || typeof meta !== 'object') return undefined
+  return summarizeTagsPayload((meta as { tags?: unknown }).tags)
 }
 
 export function extractTagsFromFileObject(meta: unknown): string[] {
@@ -324,6 +337,7 @@ export function extractFileDetailsFromMetadata(data: unknown, fileId: number): H
     durationMs: fields.durationMs,
     tags,
     rawTags,
+    tagsPayload: extractTagsPayload(metadata),
   }
 }
 
