@@ -180,18 +180,10 @@ export function useDownloadManager({ isAppleMobileOrTablet }: { isAppleMobileOrT
 
       if (controller.signal.aborted || cancelledIdsRef.current.has(id)) return
 
-      const shouldEmbedMetadataClientSide = !isAppleMobileOrTablet
-      const taggedDownload = shouldEmbedMetadataClientSide
-        ? await (async () => {
-          updateDownload(id, {
-            note: 'Embedding metadata...',
-          })
-          return embedDownloadMetadata(blob, track, details, response.headers.get('content-type'))
-        })()
-        : {
-          blob,
-          note: 'iOS download: using server-provided metadata (client embedding skipped)',
-        }
+      updateDownload(id, {
+        note: 'Embedding metadata...',
+      })
+      const taggedDownload = await embedDownloadMetadata(blob, track, details, response.headers.get('content-type'))
 
       if (controller.signal.aborted || cancelledIdsRef.current.has(id)) return
 
@@ -256,7 +248,7 @@ export function useDownloadManager({ isAppleMobileOrTablet }: { isAppleMobileOrT
       delete downloadAbortControllersRef.current[id]
       cancelledIdsRef.current.delete(id)
     }
-  }, [isAppleMobileOrTablet, revokeDownloadUrl, scheduleDownloadUrlRevoke, updateDownload])
+  }, [revokeDownloadUrl, scheduleDownloadUrlRevoke, updateDownload])
 
   const startNextQueuedDownloads = useCallback(() => {
     if (queuePumpTimerRef.current != null) return

@@ -254,13 +254,15 @@ export class HydrusClient {
     this.metadataPayloadCache.set(fileId, data)
   }
 
-  private async getFileMetadataPayload(fileId: number, signal?: AbortSignal) {
-    const cached = this.readMetadataPayload(fileId)
-    if (cached !== undefined) return cached
+  private async getFileMetadataPayload(fileId: number, signal?: AbortSignal, refresh = false) {
+    if (!refresh) {
+      const cached = this.readMetadataPayload(fileId)
+      if (cached !== undefined) return cached
+    }
 
     const url = this.buildApiUrl('/get_files/file_metadata', { file_id: fileId }, this.cfg.forceApiKeyInQuery ?? false)
     const headers = this.getHeaders(!(this.cfg.forceApiKeyInQuery ?? false))
-    const res = await this.fetchWithAuthRetry(url, { method: 'GET', headers, signal })
+    const res = await this.fetchWithAuthRetry(url, { method: 'GET', headers, signal, ...(refresh ? { cache: 'no-store' as const } : {}) })
 
     if (res.status === 404) {
       console.warn('[HydrusClient] getFileMetadata 404', { url, status: res.status })
@@ -277,7 +279,7 @@ export class HydrusClient {
     return data
   }
 
-  private async getFilesMetadataPayload(fileIds: number[], signal?: AbortSignal) {
+  private async getFilesMetadataPayload(fileIds: number[], signal?: AbortSignal, refresh = false) {
     if (!fileIds || fileIds.length === 0) return []
 
     const url = this.buildApiUrl('/get_files/file_metadata', {
@@ -285,7 +287,7 @@ export class HydrusClient {
       include_services_object: 'false',
     }, this.cfg.forceApiKeyInQuery ?? false)
     const headers = this.getHeaders(!(this.cfg.forceApiKeyInQuery ?? false))
-    const res = await this.fetchWithAuthRetry(url, { method: 'GET', headers, signal })
+    const res = await this.fetchWithAuthRetry(url, { method: 'GET', headers, signal, ...(refresh ? { cache: 'no-store' as const } : {}) })
 
     if (!res.ok) {
       throw new Error(`Metadata request failed (${res.status})`)
@@ -488,8 +490,8 @@ export class HydrusClient {
     }
   }
 
-  async getFileDetails(fileId: number, signal?: AbortSignal): Promise<HydrusFileDetails> {
-    const data = await this.getFileMetadataPayload(fileId, signal)
+  async getFileDetails(fileId: number, signal?: AbortSignal, options?: { refresh?: boolean }): Promise<HydrusFileDetails> {
+    const data = await this.getFileMetadataPayload(fileId, signal, options?.refresh)
     if (!data) return { fileId, tags: [] }
     return extractFileDetailsFromMetadata(data, fileId)
   }
@@ -501,14 +503,14 @@ export class HydrusClient {
     }
   }
 
-  async getFilesMetadata(fileIds: number[], concurrency = 4, signal?: AbortSignal): Promise<Record<number, HydrusFileMetadata>> {
+  async getFilesMetadata(fileIds: number[], concurrency = 4, signal?: AbortSignal, options?: { refresh?: boolean }): Promise<Record<number, HydrusFileMetadata>> {
     const out: Record<number, HydrusFileMetadata> = {}
     if (!fileIds || fileIds.length === 0) return out
 
     const uniqueFileIds = Array.from(new Set(fileIds.filter((fileId) => Number.isFinite(fileId))))
     const missingFileIds: number[] = []
     for (const fileId of uniqueFileIds) {
-      const cached = this.readMetadataPayload(fileId)
+      const cached = options?.refresh ? undefined : this.readMetadataPayload(fileId)
       if (cached !== undefined) {
         out[fileId] = this.metadataFromPayload(cached, fileId)
       } else {
@@ -535,7 +537,7 @@ export class HydrusClient {
 
         const batch = batches[i]
         try {
-          const entries = await this.getFilesMetadataPayload(batch, signal)
+          const entries = await this.getFilesMetadataPayload(batch, signal, options?.refresh)
           const entryMap = new Map<number, unknown>()
 
           for (const entry of entries) {

@@ -21,7 +21,7 @@ type NestedCatalogLayoutProps = {
   }
   getInteractionProps: (track: Track) => TrackInteractionProps
   onImageError: (event: React.SyntheticEvent<HTMLImageElement>, track?: Track) => void
-  onDownloadTrack: (track: Track) => void
+  onDownloadTracks: (tracks: Track[]) => void
 }
 
 function toggleName(current: Set<string>, name: string) {
@@ -39,7 +39,7 @@ function formatItemCount(count: number, labels: NestedCatalogLayoutProps['labels
   return `${count} ${count === 1 ? labels.item.toLowerCase() : `${labels.item.toLowerCase()}s`}`
 }
 
-export default function NestedCatalogLayout({ groups, labels, getInteractionProps, onImageError, onDownloadTrack }: NestedCatalogLayoutProps) {
+export default function NestedCatalogLayout({ groups, labels, getInteractionProps, onImageError, onDownloadTracks }: NestedCatalogLayoutProps) {
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
   const [collapsedSubgroups, setCollapsedSubgroups] = useState<Set<string>>(new Set())
 
@@ -99,7 +99,7 @@ export default function NestedCatalogLayout({ groups, labels, getInteractionProp
                 disabled={groupDownloadableTracks.length === 0}
                 onClick={(event) => {
                   event.stopPropagation()
-                  for (const track of groupDownloadableTracks) onDownloadTrack(track)
+                  onDownloadTracks(groupDownloadableTracks)
                 }}
                 sx={{ color: 'text.secondary', flexShrink: 0 }}
               >
@@ -159,7 +159,7 @@ export default function NestedCatalogLayout({ groups, labels, getInteractionProp
                           disabled={subgroupDownloadableTracks.length === 0}
                           onClick={(event) => {
                             event.stopPropagation()
-                            for (const track of subgroupDownloadableTracks) onDownloadTrack(track)
+                            onDownloadTracks(subgroupDownloadableTracks)
                           }}
                           sx={{ color: 'text.secondary', flexShrink: 0 }}
                         >

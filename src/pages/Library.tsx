@@ -337,10 +337,83 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
     onOpenInAppPlayer(mergedDetailsTrack)
   }
 
+  const fetchFreshTrackDetails = async (tracks: Track[]) => {
+    const detailsByTrack = new Map<string, HydrusFileDetails>()
+    const tracksByServer = new Map<string, Track[]>()
+
+    for (const track of tracks) {
+      if (!track.serverId || track.fileId == null) continue
+      const serverTracks = tracksByServer.get(track.serverId) || []
+      serverTracks.push(track)
+      tracksByServer.set(track.serverId, serverTracks)
+    }
+
+    await Promise.all(Array.from(tracksByServer.entries()).map(async ([serverId, serverTracks]) => {
+      if (!onlineServerIds.includes(serverId)) return
+      const server = servers.find((candidate) => candidate.id === serverId)
+      if (!server) return
+
+      const fileIds = Array.from(new Set(serverTracks
+        .map((track) => track.fileId)
+        .filter((fileId): fileId is number => fileId != null && Number.isFinite(fileId))))
+      if (fileIds.length === 0) return
+
+      const controller = new AbortController()
+      const timeoutId = window.setTimeout(() => controller.abort(), 10_000)
+      try {
+        const metadataMap = await getHydrusClient(server).getFilesMetadata(fileIds, 4, controller.signal, { refresh: true })
+        for (const track of serverTracks) {
+          if (track.fileId == null) continue
+          const metadata = metadataMap[track.fileId]
+          if (!metadata) continue
+          detailsByTrack.set(getTrackCacheKey(track.serverId, track.fileId), {
+            fileId: track.fileId,
+            ...metadata,
+          })
+        }
+      } catch {
+        // Fall back to cached library tags when fresh Hydrus metadata is unavailable.
+      } finally {
+        window.clearTimeout(timeoutId)
+      }
+    }))
+
+    return detailsByTrack
+  }
+
+  const queueDownloads = (tracks: Track[]) => {
+    const downloadableTracks = tracks.filter((track) => Boolean(track.url))
+    if (downloadableTracks.length === 0) return
+
+    void (async () => {
+      const freshDetails = await fetchFreshTrackDetails(downloadableTracks)
+      for (const track of downloadableTracks) {
+        onDownloadTrack(track, freshDetails.get(getTrackCacheKey(track.serverId, track.fileId)) || null)
+      }
+    })()
+  }
+
   const handleDownloadTrack = () => {
     if (!detailsTrack?.url || detailsTrackDownloading) return
+    const trackToDownload = detailsTrack
+    const fallbackDetails = detailsData
     closeDetails()
-    onDownloadTrack(detailsTrack, detailsData)
+    void (async () => {
+      let resolvedDetails = fallbackDetails
+      const server = servers.find((candidate) => candidate.id === trackToDownload.serverId)
+      if (server && trackToDownload.fileId != null && onlineServerIds.includes(server.id)) {
+        const controller = new AbortController()
+        const timeoutId = window.setTimeout(() => controller.abort(), 10_000)
+        try {
+          resolvedDetails = await getHydrusClient(server).getFileDetails(trackToDownload.fileId, controller.signal, { refresh: true })
+        } catch {
+          // Fall back to the details already loaded for the dialog.
+        } finally {
+          window.clearTimeout(timeoutId)
+        }
+      }
+      onDownloadTrack(trackToDownload, resolvedDetails)
+    })()
   }
 
   const getTrackInteractionProps = (track: Track): TrackInteractionProps => ({
@@ -674,7 +747,7 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
                 }}
                 getInteractionProps={getTrackInteractionProps}
                 onImageError={handleLibraryImageError}
-                onDownloadTrack={onDownloadTrack}
+                onDownloadTracks={queueDownloads}
               />
             ) : shouldShowGroupedTracks ? (
               visibleTrackGroups.map((g) => {
