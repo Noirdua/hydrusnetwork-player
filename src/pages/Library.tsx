@@ -13,6 +13,7 @@ import {
   LONG_PRESS_DELAY_MS,
   RESULTS_PAGE_SIZE,
   SECTION_CONFIG,
+  getSubsection,
   type SortDirection,
   type SortField,
   type TrackSortField,
@@ -49,6 +50,7 @@ import { fetchEmbeddedAudioTags, hasEmbeddedAudioTags, type EmbeddedAudioTags } 
 
 type Props = {
   mediaSection: MediaSection
+  subsectionId?: string
   onPlayNow: (track: Track) => void | Promise<void>
   onOpenInAppPlayer: (track: Track) => void
   onDownloadTrack: (track: Track, details?: HydrusFileDetails | null) => void
@@ -61,7 +63,7 @@ type Props = {
   viewLayouts?: Partial<Record<string, LibraryLayoutId>>
 }
 
-export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, onDownloadTrack, isTrackDownloading, primaryTapAction, query, onQueryChange, displayModePreference, onItemCountChange, viewLayouts = {} }: Props) {
+export default function Library({ mediaSection, subsectionId, onPlayNow, onOpenInAppPlayer, onDownloadTrack, isTrackDownloading, primaryTapAction, query, onQueryChange, displayModePreference, onItemCountChange, viewLayouts = {} }: Props) {
   const initialUiPreferences = useMemo(() => loadUiPreferences(), [])
   const initialSectionViews = useMemo(() => initialUiPreferences.librarySectionViews as Partial<Record<MediaSection, string>>, [initialUiPreferences])
   const [sectionViews, setSectionViews] = useState<Partial<Record<MediaSection, string>>>(initialSectionViews)
@@ -100,7 +102,9 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
   const [detailsEmbedded, setDetailsEmbedded] = useState<EmbeddedAudioTags | null>(null)
   const syncingSectionViewRef = useRef(false)
   const sectionConfig = SECTION_CONFIG[mediaSection]
-  const namespacePresentation = getTrackNamespacePresentation(mediaSection)
+  const subsection = getSubsection(mediaSection, subsectionId)
+  const sectionLabel = subsection?.typeTag ? subsection.label : sectionConfig.label
+  const namespacePresentation = getTrackNamespacePresentation(mediaSection, subsectionId)
   const isAllSection = mediaSection === 'all'
   const isTrackLikeView = view === 'tracks' || view === 'text' || view === 'data'
   const hasAlbumsView = sectionConfig.views.some((item) => item.id === 'albums')
@@ -111,7 +115,7 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
     viewLayouts[viewLayoutKey(mediaSection, view)],
     effectiveDisplayMode,
   )
-  const sortOptions = useMemo(() => isTrackLikeView ? getTrackSortOptions(mediaSection) : ENTRY_SORT_OPTIONS, [isTrackLikeView, mediaSection])
+  const sortOptions = useMemo(() => isTrackLikeView ? getTrackSortOptions(mediaSection, subsectionId) : ENTRY_SORT_OPTIONS, [isTrackLikeView, mediaSection, subsectionId])
   const detailsTrackDownloading = !!detailsTrack && isTrackDownloading(detailsTrack)
   const mergedDetailsTrack = useMemo(() => {
     if (!detailsTrack) return null
@@ -123,13 +127,13 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
     for (const track of results) {
       const cacheKey = getTrackCacheKey(track.serverId, track.fileId) || `${track.serverId || 'local'}:${track.id}`
       values.set(cacheKey, {
-        primary: deriveTrackPrimaryValue(track, mediaSection),
-        secondary: deriveTrackSecondaryValue(track, mediaSection),
+        primary: deriveTrackPrimaryValue(track, mediaSection, subsectionId),
+        secondary: deriveTrackSecondaryValue(track, mediaSection, subsectionId),
       })
     }
 
     return values
-  }, [mediaSection, results])
+  }, [mediaSection, results, subsectionId])
 
   function getTrackNamespaceCacheKey(track: Track) {
     return getTrackCacheKey(track.serverId, track.fileId) || `${track.serverId || 'local'}:${track.id}`
@@ -480,7 +484,7 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
     onTouchMove: clearLongPressTimer,
   })
 
-  const sectionTracks = useMemo(() => filterTracksForSection(results, mediaSection), [mediaSection, results])
+  const sectionTracks = useMemo(() => filterTracksForSection(results, mediaSection, subsectionId), [mediaSection, results, subsectionId])
   const activeSecondaryQuery = useMemo(() => getNamespacedQueryValue(query, namespacePresentation.secondaryNamespace), [namespacePresentation.secondaryNamespace, query])
   const activePrimaryQuery = useMemo(() => getNamespacedQueryValue(query, namespacePresentation.primaryNamespace), [namespacePresentation.primaryNamespace, query])
   const queryMatchedSectionTracks = useMemo(() => sectionTracks.filter((track) => matchesTrackSearch(track, query, mediaSection)), [mediaSection, query, sectionTracks])
@@ -811,12 +815,17 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
         }}
       >
         {sectionConfig.views.length > 1 ? (
-          <Tabs value={view} onChange={(_, v) => setView(v)} variant="scrollable" allowScrollButtonsMobile>
-            {sectionConfig.views.map((item) => <Tab key={item.id} label={item.label} value={item.id} />)}
-          </Tabs>
+          <Box>
+            {subsection?.typeTag ? (
+              <Typography variant="subtitle2" sx={{ px: 1, pt: 0.75, fontWeight: 700 }}>{sectionLabel}</Typography>
+            ) : null}
+            <Tabs value={view} onChange={(_, v) => setView(v)} variant="scrollable" allowScrollButtonsMobile>
+              {sectionConfig.views.map((item) => <Tab key={item.id} label={item.label} value={item.id} />)}
+            </Tabs>
+          </Box>
         ) : (
           <Box sx={{ px: 1, py: 0.5 }}>
-            <Typography variant="h6">{sectionConfig.label}</Typography>
+            <Typography variant="h6">{sectionLabel}</Typography>
           </Box>
         )}
       </Box>
@@ -899,7 +908,7 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
                     tracks={visibleResults}
                     compact={isCompactTableLayout}
                     namespacePresentation={namespacePresentation}
-                    sectionLabel={sectionConfig.label}
+                    sectionLabel={sectionLabel}
                     sortBy={sortBy}
                     sortDirection={sortDirection}
                     onSort={handleSortRequest}
@@ -967,7 +976,7 @@ export default function Library({ mediaSection, onPlayNow, onOpenInAppPlayer, on
         loading={detailsLoading}
         error={detailsError}
         downloading={detailsTrackDownloading}
-        sectionLabel={sectionConfig.label}
+        sectionLabel={sectionLabel}
         primaryValue={detailsTrack ? getTrackPrimaryValue(detailsTrack) : null}
         secondaryValue={detailsTrack ? getTrackSecondaryValue(detailsTrack) : null}
         onClose={closeDetails}

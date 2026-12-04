@@ -11,6 +11,7 @@ import DownloadIcon from '@mui/icons-material/Download'
 import LibraryMusicIcon from '@mui/icons-material/LibraryMusic'
 import SettingsIcon from '@mui/icons-material/Settings'
 import type { MediaSection } from '../types'
+import { browsePageId, getSectionSubgroups } from '../pages/library/libraryConfig'
 
 export const drawerWidth = 240
 
@@ -18,11 +19,21 @@ type NavItem = {
   id: MediaSection | 'downloads'
   label: string
   icon: React.ReactNode
+  children?: Array<{ id: string; label: string; icon: React.ReactNode }>
 }
 
 const ITEMS: NavItem[] = [
   { id: 'all', label: 'All', icon: <LibraryMusicIcon /> },
-  { id: 'audio', label: 'Audio', icon: <AudiotrackIcon /> },
+  {
+    id: 'audio',
+    label: 'Audio',
+    icon: <AudiotrackIcon />,
+    children: getSectionSubgroups('audio').map((item) => ({
+      id: browsePageId('audio', item.id),
+      label: item.label,
+      icon: item.typeTag ? <MenuBookIcon fontSize="small" /> : <LibraryMusicIcon fontSize="small" />,
+    })),
+  },
   { id: 'video', label: 'Video', icon: <MovieIcon /> },
   { id: 'image', label: 'Image', icon: <ImageIcon /> },
   { id: 'books', label: 'Books', icon: <MenuBookIcon /> },
@@ -71,26 +82,49 @@ export default function Sidebar({
       )}
 
       <List sx={{ p: 1, flex: 1 }}>
-        {ITEMS.map((it) => (
-          <ListItemButton
-            key={it.id}
-            selected={activeId === it.id}
-            onClick={() => handleNavigate(it.id)}
-            sx={{
-              borderRadius: 1.5,
-              mb: 0.5,
-              minHeight: 44,
-              transition: 'background-color 180ms ease, transform 180ms ease',
-              '&.Mui-selected': {
-                bgcolor: 'action.selected',
-                '&:hover': { bgcolor: 'action.selected' },
-              },
-            }}
-          >
-            <ListItemIcon sx={{ color: 'inherit', minWidth: 40 }}>{it.icon}</ListItemIcon>
-            <ListItemText primary={it.label} primaryTypographyProps={{ fontSize: 14 }} />
-          </ListItemButton>
-        ))}
+        {ITEMS.map((it) => {
+          return (
+            <Box key={it.id}>
+              <ListItemButton
+                selected={!it.children?.length && activeId === it.id}
+                onClick={() => handleNavigate(it.children?.length && it.id !== 'downloads' ? browsePageId(it.id) : it.id)}
+                sx={{
+                  borderRadius: 1.5,
+                  mb: 0.5,
+                  minHeight: 44,
+                  transition: 'background-color 180ms ease, transform 180ms ease',
+                  '&.Mui-selected': {
+                    bgcolor: 'action.selected',
+                    '&:hover': { bgcolor: 'action.selected' },
+                  },
+                }}
+              >
+                <ListItemIcon sx={{ color: 'inherit', minWidth: 40 }}>{it.icon}</ListItemIcon>
+                <ListItemText primary={it.label} primaryTypographyProps={{ fontSize: 14 }} />
+              </ListItemButton>
+              {it.children?.map((child) => (
+                <ListItemButton
+                  key={child.id}
+                  selected={activeId === child.id || (activeId === it.id && child.id === it.id)}
+                  onClick={() => handleNavigate(child.id)}
+                  sx={{
+                    borderRadius: 1.5,
+                    mb: 0.5,
+                    ml: 2,
+                    minHeight: 40,
+                    '&.Mui-selected': {
+                      bgcolor: 'action.selected',
+                      '&:hover': { bgcolor: 'action.selected' },
+                    },
+                  }}
+                >
+                  <ListItemIcon sx={{ color: 'inherit', minWidth: 36 }}>{child.icon}</ListItemIcon>
+                  <ListItemText primary={child.label} primaryTypographyProps={{ fontSize: 13 }} />
+                </ListItemButton>
+              ))}
+            </Box>
+          )
+        })}
       </List>
 
       <Divider sx={{ opacity: 0.08 }} />

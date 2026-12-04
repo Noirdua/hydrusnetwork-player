@@ -16,6 +16,7 @@ import { useDownloadManager } from './hooks/useDownloadManager'
 import { useExternalPlayback } from './hooks/useExternalPlayback'
 import { createAppTheme } from './themes'
 import type { MediaSection, Track } from './types'
+import { parseBrowsePage } from './pages/library/libraryConfig'
 import { getDevicePlatform } from './utils/devicePlatform'
 
 const devicePlatform = getDevicePlatform()
@@ -56,7 +57,7 @@ function ServerPresenceGuard({ activePage, onRequireSettings }: { activePage: st
 
 function App() {
   const [uiPreferences, setUiPreferences] = useState(() => loadUiPreferences())
-  const [activePage, setActivePage] = useState<MediaSection | 'settings' | 'downloads'>(() => getInitialActivePage())
+  const [activePage, setActivePage] = useState<string>(() => getInitialActivePage())
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true)
   const [libraryQuery, setLibraryQuery] = useState('')
@@ -66,7 +67,7 @@ function App() {
   const theme = useMemo(() => createAppTheme(uiPreferences.appTheme), [uiPreferences.appTheme])
   const { isAppleMobileOrTablet, isAndroidMobileOrTablet } = devicePlatform
 
-  const lastBrowsePageRef = useRef<MediaSection>(activePage === 'settings' || activePage === 'downloads' ? 'all' : activePage)
+  const lastBrowsePageRef = useRef<string>(activePage === 'settings' || activePage === 'downloads' ? 'all' : activePage)
   const isDesktopLayout = useMediaQuery(theme.breakpoints.up('md'))
 
   const { playNow } = useExternalPlayback({ isAppleMobileOrTablet, isAndroidMobileOrTablet })
@@ -107,7 +108,7 @@ function App() {
   const handleSidebarNavigate = useCallback((id: string) => {
     if (id === 'settings') setActivePage('settings')
     else if (id === 'downloads') setActivePage('downloads')
-    else setActivePage(id as MediaSection)
+    else if (parseBrowsePage(id)) setActivePage(id)
 
     if (!isDesktopLayout) {
       setMobileSidebarOpen(false)
@@ -163,7 +164,8 @@ function App() {
                   )
                   : (
                   <Library
-                    mediaSection={activePage}
+                    mediaSection={parseBrowsePage(activePage)?.section || 'all'}
+                    subsectionId={parseBrowsePage(activePage)?.subsectionId}
                     onPlayNow={playNow}
                     onOpenInAppPlayer={handleOpenInAppPlayer}
                     onDownloadTrack={queueDownload}

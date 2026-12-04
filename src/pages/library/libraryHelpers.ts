@@ -3,12 +3,12 @@ import { extractNamespaceValue } from '../../utils/extractNamespaceValue'
 import { isBookMimeType } from '../../utils/bookDetection'
 import { getTrackCacheKey, getTrackExtension } from '../../utils/trackMetadata'
 import type { MediaSection, Track } from '../../types'
-import { SECTION_CONFIG, type LibraryLayoutId, type LibraryView } from './libraryConfig'
+import { getSectionSubgroups, getSubsection, SECTION_CONFIG, type LibraryLayoutId, type LibraryView } from './libraryConfig'
 
 export const RESULTS_PAGE_SIZE = 36
 export const LONG_PRESS_DELAY_MS = 420
 
-export { SECTION_CONFIG, type LibraryLayoutId, type LibraryView }
+export { SECTION_CONFIG, getSubsection, type LibraryLayoutId, type LibraryView }
 export type TrackArtworkKind = 'audio' | 'video' | 'image' | 'application' | 'book' | 'file'
 export type DisplayMode = 'grid' | 'table'
 export type SortDirection = 'asc' | 'desc'
@@ -84,7 +84,33 @@ export function compareText(left?: string | null, right?: string | null) {
   return (left || '').localeCompare((right || ''), undefined, { numeric: true, sensitivity: 'base' })
 }
 
-export function getTrackNamespacePresentation(section: MediaSection): TrackNamespacePresentation {
+export function getTrackTypeValue(track: Track) {
+  return extractNamespaceValue(track.tags, 'type')?.trim().toLowerCase() || ''
+}
+
+export function matchesSectionSubsection(track: Track, section: MediaSection, subsectionId?: string) {
+  if (!matchesMediaSection(track, section)) return false
+  const groups = getSectionSubgroups(section)
+  if (!groups.length) return true
+
+  const subsection = getSubsection(section, subsectionId)
+  const typeValue = getTrackTypeValue(track)
+  const typedGroups = new Set(groups.map((item) => item.typeTag?.toLowerCase()).filter((value): value is string => Boolean(value)))
+  if (subsection?.typeTag) return typeValue === subsection.typeTag.toLowerCase()
+  return !typedGroups.has(typeValue)
+}
+
+export function getTrackNamespacePresentation(section: MediaSection, subsectionId?: string): TrackNamespacePresentation {
+  if (section === 'audio' && getSubsection(section, subsectionId)?.id === 'audiobooks') {
+    return {
+      trackLabel: 'Title',
+      primaryLabel: 'Author',
+      secondaryLabel: 'Album',
+      primaryNamespace: 'author',
+      secondaryNamespace: 'album',
+    }
+  }
+
   if (section === 'video') {
     return {
       trackLabel: 'Episode',
@@ -114,20 +140,26 @@ export function getTrackNamespacePresentation(section: MediaSection): TrackNames
   }
 }
 
-export function deriveTrackPrimaryValue(track: Track, section: MediaSection) {
+export function deriveTrackPrimaryValue(track: Track, section: MediaSection, subsectionId?: string) {
+  if (section === 'audio' && getSubsection(section, subsectionId)?.id === 'audiobooks') {
+    return extractNamespaceValue(track.tags, 'author') || extractNamespaceValue(track.tags, 'creator') || track.artist || null
+  }
   if (section === 'video') return extractNamespaceValue(track.tags, 'series') || track.artist || null
   if (section === 'books') return track.artist || extractNamespaceValue(track.tags, 'author') || extractNamespaceValue(track.tags, 'creator') || null
   return track.artist || null
 }
 
-export function deriveTrackSecondaryValue(track: Track, section: MediaSection) {
+export function deriveTrackSecondaryValue(track: Track, section: MediaSection, subsectionId?: string) {
+  if (section === 'audio' && getSubsection(section, subsectionId)?.id === 'audiobooks') {
+    return extractNamespaceValue(track.tags, 'album') || track.album || null
+  }
   if (section === 'video') return extractNamespaceValue(track.tags, 'season') || track.album || null
   if (section === 'books') return track.album || extractNamespaceValue(track.tags, 'series') || extractNamespaceValue(track.tags, 'collection') || null
   return track.album || null
 }
 
-export function getTrackSortOptions(section: MediaSection): SortOption[] {
-  const namespacePresentation = getTrackNamespacePresentation(section)
+export function getTrackSortOptions(section: MediaSection, subsectionId?: string): SortOption[] {
+  const namespacePresentation = getTrackNamespacePresentation(section, subsectionId)
 
   return [
     { id: 'artist', label: namespacePresentation.primaryLabel },
@@ -331,8 +363,8 @@ export function getApplicationSubtype(track: Track) {
   return 'application' as const
 }
 
-export function filterTracksForSection(tracks: Track[], section: MediaSection) {
-  return tracks.filter((track) => matchesMediaSection(track, section))
+export function filterTracksForSection(tracks: Track[], section: MediaSection, subsectionId?: string) {
+  return tracks.filter((track) => matchesSectionSubsection(track, section, subsectionId))
 }
 
 export function filterTracksForView(tracks: Track[], currentView: LibraryView, section: MediaSection) {
