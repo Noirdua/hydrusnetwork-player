@@ -7,10 +7,13 @@ import {
   type AlbumEntry,
   type DisplayMode,
   type EntrySortField,
+  formatDuration,
   getTrackArtworkSrc,
+  getTrackDiskValue,
   getTrackDisplayTitle,
   getTrackFallbackArtwork,
   getTrackKindLabel,
+  getTrackNumberValue,
   type SortDirection,
   type SortField,
   type TrackNamespacePresentation,
@@ -128,7 +131,7 @@ export function TrackTable({
   getInteractionProps: (track: Track) => TrackInteractionProps
   getPrimaryValue: (track: Track) => string | null
   getSecondaryValue: (track: Track) => string | null
-  options?: { showAlbum?: boolean; showFileIdFallback?: boolean }
+  options?: { showAlbum?: boolean; showFileIdFallback?: boolean; showMediaSort?: boolean }
 }) {
   if (compact) {
     return (
@@ -161,6 +164,13 @@ export function TrackTable({
             <SortHeaderCell label={namespacePresentation.trackLabel} field={'title' as TrackSortField} sortBy={sortBy} sortDirection={sortDirection} onSort={onSort} options={{ width: '38%' }} />
             <SortHeaderCell label={namespacePresentation.primaryLabel} field={'artist' as TrackSortField} sortBy={sortBy} sortDirection={sortDirection} onSort={onSort} options={{ width: '22%', sx: { display: { xs: 'none', md: 'table-cell' } } }} />
             <SortHeaderCell label={namespacePresentation.secondaryLabel} field={'album' as TrackSortField} sortBy={sortBy} sortDirection={sortDirection} onSort={onSort} options={{ width: '22%', sx: { display: { xs: 'none', sm: 'table-cell' } } }} />
+            {options?.showMediaSort ? (
+              <>
+                <SortHeaderCell label="Track" field={'track' as TrackSortField} sortBy={sortBy} sortDirection={sortDirection} onSort={onSort} options={{ width: '8%', align: 'right' }} />
+                <SortHeaderCell label="Disk" field={'disk' as TrackSortField} sortBy={sortBy} sortDirection={sortDirection} onSort={onSort} options={{ width: '8%', align: 'right', sx: { display: { xs: 'none', sm: 'table-cell' } } }} />
+                <SortHeaderCell label="Length" field={'duration' as TrackSortField} sortBy={sortBy} sortDirection={sortDirection} onSort={onSort} options={{ width: '10%', align: 'right' }} />
+              </>
+            ) : null}
             <SortHeaderCell label="Server" field={'server' as TrackSortField} sortBy={sortBy} sortDirection={sortDirection} onSort={onSort} options={{ width: '12%', sx: { display: { xs: 'none', lg: 'table-cell' } } }} />
             <SortHeaderCell label="ID" field={'fileId' as TrackSortField} sortBy={sortBy} sortDirection={sortDirection} onSort={onSort} options={{ width: '6%', align: 'right' }} />
           </TableRow>
@@ -182,6 +192,13 @@ export function TrackTable({
               </TableCell>
               <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}><Typography variant="body2" noWrap>{getPrimaryValue(track) || '—'}</Typography></TableCell>
               <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}><Typography variant="body2" noWrap>{options?.showAlbum || getSecondaryValue(track) ? (getSecondaryValue(track) || '—') : '—'}</Typography></TableCell>
+              {options?.showMediaSort ? (
+                <>
+                  <TableCell align="right">{getTrackNumberValue(track) ?? '—'}</TableCell>
+                  <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{getTrackDiskValue(track) ?? '—'}</TableCell>
+                  <TableCell align="right">{formatDuration(track.duration) || '—'}</TableCell>
+                </>
+              ) : null}
               <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}><Typography variant="body2" noWrap>{track.serverName || '—'}</Typography></TableCell>
               <TableCell align="right">{track.fileId ?? '—'}</TableCell>
             </TableRow>

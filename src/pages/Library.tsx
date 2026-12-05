@@ -177,6 +177,12 @@ export default function Library({ mediaSection, subsectionId, onPlayNow, onOpenI
   }, [sectionConfig.views, view])
 
   useEffect(() => {
+    if (subsection?.id !== 'audiobooks') return
+    setSortBy('track')
+    setSortDirection('asc')
+  }, [subsection?.id])
+
+  useEffect(() => {
     if (!sortOptions.some((option) => option.id === sortBy)) {
       setSortBy(getDefaultSortField(view, hasArtistsView))
     }
@@ -874,6 +880,10 @@ export default function Library({ mediaSection, subsectionId, onPlayNow, onOpenI
             {viewLayout === 'nested-catalog' ? (
               <NestedCatalogLayout
                 groups={visibleNestedCatalog}
+                sortBy={sortBy as TrackSortField}
+                sortDirection={sortDirection}
+                sortFields={subsection?.id === 'audiobooks' ? sortOptions.filter((option) => option.id === 'track' || option.id === 'disk' || option.id === 'duration' || option.id === 'title').map((option) => ({ id: option.id as TrackSortField, label: option.label })) : undefined}
+                onSort={handleSortRequest}
                 labels={{
                   group: namespacePresentation.primaryLabel,
                   subgroup: namespacePresentation.secondaryLabel,
@@ -915,7 +925,7 @@ export default function Library({ mediaSection, subsectionId, onPlayNow, onOpenI
                     getInteractionProps={getTrackInteractionProps}
                     getPrimaryValue={getTrackPrimaryValue}
                     getSecondaryValue={getTrackSecondaryValue}
-                    options={{ showFileIdFallback: true }}
+                    options={{ showFileIdFallback: true, showMediaSort: subsection?.id === 'audiobooks' }}
                   />
                 )
                 : (

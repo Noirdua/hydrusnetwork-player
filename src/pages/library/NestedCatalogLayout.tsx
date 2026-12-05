@@ -4,7 +4,7 @@ import DownloadIcon from '@mui/icons-material/Download'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import type { Track } from '../../types'
-import { formatDuration, getTrackArtworkSrc, getTrackDisplayTitle } from './libraryHelpers'
+import { formatDuration, getTrackArtworkSrc, getTrackDisplayTitle, getTrackNumberValue, sortTracks, type SortDirection, type TrackSortField } from './libraryHelpers'
 import { getTrackCacheKey } from '../../utils/trackMetadata'
 import type { TrackInteractionProps } from './LibraryLists'
 
@@ -22,6 +22,10 @@ type NestedCatalogLayoutProps = {
   getInteractionProps: (track: Track) => TrackInteractionProps
   onImageError: (event: React.SyntheticEvent<HTMLImageElement>, track?: Track) => void
   onDownloadTracks: (tracks: Track[]) => void
+  sortBy?: TrackSortField
+  sortDirection?: SortDirection
+  sortFields?: Array<{ id: TrackSortField; label: string }>
+  onSort?: (field: TrackSortField) => void
 }
 
 function toggleName(current: Set<string>, name: string) {
@@ -39,7 +43,48 @@ function formatItemCount(count: number, labels: NestedCatalogLayoutProps['labels
   return `${count} ${count === 1 ? labels.item.toLowerCase() : `${labels.item.toLowerCase()}s`}`
 }
 
-export default function NestedCatalogLayout({ groups, labels, getInteractionProps, onImageError, onDownloadTracks }: NestedCatalogLayoutProps) {
+function HeaderSortOptions({
+  fields,
+  sortBy,
+  sortDirection,
+  onSort,
+}: {
+  fields: Array<{ id: TrackSortField; label: string }>
+  sortBy: TrackSortField
+  sortDirection: SortDirection
+  onSort: (field: TrackSortField) => void
+}) {
+  return (
+    <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mt: 0.75 }} onClick={(event) => event.stopPropagation()}>
+      {fields.map((field) => {
+        const active = sortBy === field.id
+        return (
+          <Box
+            key={field.id}
+            component="button"
+            type="button"
+            onClick={() => onSort(field.id)}
+            sx={{
+              border: '1px solid rgba(255,255,255,0.14)',
+              bgcolor: active ? 'rgba(255,255,255,0.14)' : 'transparent',
+              color: 'text.secondary',
+              borderRadius: 1,
+              px: 0.75,
+              py: 0.2,
+              fontSize: 11,
+              lineHeight: 1.4,
+              cursor: 'pointer',
+            }}
+          >
+            {`${field.label}${active ? (sortDirection === 'asc' ? ' ↑' : ' ↓') : ''}`}
+          </Box>
+        )
+      })}
+    </Box>
+  )
+}
+
+export default function NestedCatalogLayout({ groups, labels, getInteractionProps, onImageError, onDownloadTracks, sortBy, sortDirection = 'asc', sortFields, onSort }: NestedCatalogLayoutProps) {
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
   const [collapsedSubgroups, setCollapsedSubgroups] = useState<Set<string>>(new Set())
 
@@ -91,6 +136,9 @@ export default function NestedCatalogLayout({ groups, labels, getInteractionProp
                 <Typography variant="body2" color="text.secondary">
                   {formatItemCount(group.tracks.length, labels)}
                 </Typography>
+                {sortFields && sortBy && onSort ? (
+                  <HeaderSortOptions fields={sortFields} sortBy={sortBy} sortDirection={sortDirection} onSort={onSort} />
+                ) : null}
               </Box>
               <IconButton
                 size="small"
@@ -119,7 +167,8 @@ export default function NestedCatalogLayout({ groups, labels, getInteractionProp
                 {group.subgroups.map((subgroup) => {
                   const subgroupKey = `${group.name}:${subgroup.name}`
                   const subgroupOpen = !collapsedSubgroups.has(subgroupKey)
-                  const subgroupDownloadableTracks = getDownloadableTracks(subgroup.tracks)
+                  const subgroupTracks = sortBy ? sortTracks(subgroup.tracks, sortBy, sortDirection) : subgroup.tracks
+                  const subgroupDownloadableTracks = getDownloadableTracks(subgroupTracks)
 
                   return (
                     <Box
@@ -149,8 +198,11 @@ export default function NestedCatalogLayout({ groups, labels, getInteractionProp
                             {subgroup.name}
                           </Typography>
                           <Typography variant="caption" color="text.secondary">
-                            {formatItemCount(subgroup.tracks.length, labels)}
+                            {formatItemCount(subgroupTracks.length, labels)}
                           </Typography>
+                          {sortFields && sortBy && onSort ? (
+                            <HeaderSortOptions fields={sortFields} sortBy={sortBy} sortDirection={sortDirection} onSort={onSort} />
+                          ) : null}
                         </Box>
                         <IconButton
                           size="small"
@@ -175,7 +227,7 @@ export default function NestedCatalogLayout({ groups, labels, getInteractionProp
                       </Box>
                       {subgroupOpen && (
                         <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                          {subgroup.tracks.map((track, index) => {
+                          {subgroupTracks.map((track, index) => {
                             const duration = formatDuration(track.duration)
                             return (
                               <Box
@@ -193,7 +245,7 @@ export default function NestedCatalogLayout({ groups, labels, getInteractionProp
                                 }}
                               >
                                 <Box sx={{ width: 28, color: 'text.secondary', fontSize: 13, fontWeight: 700, flexShrink: 0 }}>
-                                  {index + 1}
+                                  {getTrackNumberValue(track) ?? index + 1}
                                 </Box>
                                 <PlayArrowIcon sx={{ fontSize: 18, color: 'text.secondary', flexShrink: 0 }} />
                                 <Typography variant="body2" noWrap sx={{ flex: 1, fontWeight: 600 }}>

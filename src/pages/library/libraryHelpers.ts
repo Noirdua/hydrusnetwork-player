@@ -12,7 +12,7 @@ export { SECTION_CONFIG, getSubsection, type LibraryLayoutId, type LibraryView }
 export type TrackArtworkKind = 'audio' | 'video' | 'image' | 'application' | 'book' | 'file'
 export type DisplayMode = 'grid' | 'table'
 export type SortDirection = 'asc' | 'desc'
-export type TrackSortField = 'title' | 'artist' | 'album' | 'server' | 'fileId'
+export type TrackSortField = 'title' | 'artist' | 'album' | 'server' | 'fileId' | 'track' | 'disk' | 'duration'
 export type EntrySortField = 'name' | 'count'
 export type SortField = TrackSortField | EntrySortField
 
@@ -161,13 +161,42 @@ export function deriveTrackSecondaryValue(track: Track, section: MediaSection, s
 export function getTrackSortOptions(section: MediaSection, subsectionId?: string): SortOption[] {
   const namespacePresentation = getTrackNamespacePresentation(section, subsectionId)
 
-  return [
+  const options: SortOption[] = [
     { id: 'artist', label: namespacePresentation.primaryLabel },
     { id: 'album', label: namespacePresentation.secondaryLabel },
     { id: 'title', label: namespacePresentation.trackLabel },
+  ]
+  if (section === 'audio' && getSubsection(section, subsectionId)?.id === 'audiobooks') {
+    options.unshift(
+      { id: 'track', label: 'Track' },
+      { id: 'disk', label: 'Disk' },
+      { id: 'duration', label: 'Length' },
+    )
+  }
+  options.push(
     { id: 'server', label: 'Server' },
     { id: 'fileId', label: 'File ID' },
-  ]
+  )
+  return options
+}
+
+export function getTrackNumberValue(track: Track) {
+  const raw = extractNamespaceValue(track.tags, 'track')
+  const match = raw?.match(/\d+/)
+  return match ? Number(match[0]) : null
+}
+
+export function getTrackDiskValue(track: Track) {
+  const raw = extractNamespaceValue(track.tags, 'disk') || extractNamespaceValue(track.tags, 'disc')
+  const match = raw?.match(/\d+/)
+  return match ? Number(match[0]) : null
+}
+
+function compareOptionalNumber(left: number | null, right: number | null) {
+  if (left == null && right == null) return 0
+  if (left == null) return 1
+  if (right == null) return -1
+  return left - right
 }
 
 export function getTrackDisplayTitle(track: Track) {
@@ -209,10 +238,24 @@ export function sortTracks(
         comparison = (left.fileId || 0) - (right.fileId || 0)
         if (comparison === 0) comparison = compareText(getTrackDisplayTitle(left), getTrackDisplayTitle(right))
         break
+      case 'track':
+        comparison = compareOptionalNumber(getTrackDiskValue(left), getTrackDiskValue(right))
+        if (comparison === 0) comparison = compareOptionalNumber(getTrackNumberValue(left), getTrackNumberValue(right))
+        if (comparison === 0) comparison = compareText(getTrackDisplayTitle(left), getTrackDisplayTitle(right))
+        break
+      case 'disk':
+        comparison = compareOptionalNumber(getTrackDiskValue(left), getTrackDiskValue(right))
+        if (comparison === 0) comparison = compareOptionalNumber(getTrackNumberValue(left), getTrackNumberValue(right))
+        if (comparison === 0) comparison = compareText(getTrackDisplayTitle(left), getTrackDisplayTitle(right))
+        break
+      case 'duration':
+        comparison = compareOptionalNumber(left.duration ?? null, right.duration ?? null)
+        if (comparison === 0) comparison = compareOptionalNumber(getTrackNumberValue(left), getTrackNumberValue(right))
+        break
       case 'title':
       default:
         comparison = compareText(getTrackDisplayTitle(left), getTrackDisplayTitle(right))
-        if (comparison === 0) comparison = compareText(getPrimaryValue(left), getPrimaryValue(right))
+        if (comparison === 0) comparison = compareOptionalNumber(getTrackNumberValue(left), getTrackNumberValue(right))
         break
     }
 
