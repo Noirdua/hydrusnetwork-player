@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadEnv } from 'vite'
 import { handleReadiumRequest } from './readiumStreamer.mjs'
+import { handleLaunchMpvRequest } from './launchMpv.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(__dirname, '..')
@@ -153,6 +154,13 @@ if (!fs.existsSync(distDir)) {
 const server = http.createServer((req, res) => {
   try {
     const url = req.url || '/'
+    const pathname = url.split('?')[0]
+    if (pathname === '/api/launch-mpv' && req.method === 'POST') {
+      void handleLaunchMpvRequest(req, res, (response, status, body) => {
+        send(response, status, JSON.stringify(body), { 'content-type': 'application/json; charset=utf-8' })
+      })
+      return
+    }
     if (url === '/hydrus-proxy' || url.startsWith('/hydrus-proxy/')) {
       proxyHydrus(req, res, url)
       return

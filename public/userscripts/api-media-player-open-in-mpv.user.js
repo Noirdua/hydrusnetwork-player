@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         API Media Player: Open in mpv
 // @namespace    https://local.api-media-player
-// @version      0.1.0
+// @version      0.2.0
 // @description  Redirect direct media playback from this app into mpv instead of playing inside the browser.
 // @match        *://*/*
 // @run-at       document-start
@@ -110,14 +110,40 @@
     return { title }
   }
 
-  function buildDesktopMpvUrl(url, metadata) {
+  function getCustomMpvLauncher() {
+    try {
+      const raw = localStorage.getItem('api_media_player_ui_preferences_v1')
+      const parsed = raw ? JSON.parse(raw) : null
+      return String(parsed?.mpvLauncherPath || '').trim()
+    } catch {
+      return ''
+    }
+  }
+
+  function buildDesktopMpvUrl(url, metadata, launcherPath) {
     const encodedUrl = encodeUrlSafeBase64(url)
     const queryParts = ['enqueue=append']
     if (metadata.title) {
       queryParts.push(`v_title=${encodeUrlSafeBase64(metadata.title)}`)
     }
+    if (launcherPath) {
+      queryParts.push(`player=${encodeUrlSafeBase64(launcherPath)}`)
+    }
     const query = queryParts.length > 0 ? `?${queryParts.join('&')}` : ''
     return `mpv-handler://play/${encodedUrl}/${query}`
+  }
+
+  async function launchCustomMpv(url, metadata, launcherPath) {
+    const response = await fetch('/api/launch-mpv', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        launcherPath,
+        mediaUrl: url,
+        title: metadata.title || '',
+      }),
+    })
+    if (!response.ok) throw new Error('Custom mpv launcher failed')
   }
 
   function buildAndroidMpvUrl(url, element, metadata) {
@@ -137,7 +163,7 @@
       return buildAndroidMpvUrl(url, element, metadata)
     }
 
-    return buildDesktopMpvUrl(url, metadata)
+    return buildDesktopMpvUrl(url, metadata, getCustomMpvLauncher())
   }
 
   function openInExternalPlayer(url, element) {
@@ -150,6 +176,14 @@
     lastOpenedAt = now
 
     const metadata = buildMediaMetadata(url, element)
+    const launcherPath = getCustomMpvLauncher()
+    if (launcherPath && !/Android/i.test(navigator.userAgent || '')) {
+      void launchCustomMpv(url, metadata, launcherPath).catch(() => {
+        location.assign(buildExternalPlayerUrl(url, metadata, element))
+      })
+      return
+    }
+
     const targetUrl = buildExternalPlayerUrl(url, metadata, element)
     location.assign(targetUrl)
   }

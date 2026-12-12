@@ -16,6 +16,7 @@ export type UiPreferences = {
   showSidebarLogo: boolean
   libraryViewLayouts: Partial<Record<string, LibraryLayoutId>>
   thoriumWebUrl: string
+  mpvLauncherPath: string
 }
 
 const STORAGE_KEY = 'api_media_player_ui_preferences_v1'
@@ -31,6 +32,7 @@ const DEFAULT_UI_PREFERENCES: UiPreferences = {
   showSidebarLogo: false,
   libraryViewLayouts: {},
   thoriumWebUrl: '',
+  mpvLauncherPath: '',
 }
 
 export function loadUiPreferences(): UiPreferences {

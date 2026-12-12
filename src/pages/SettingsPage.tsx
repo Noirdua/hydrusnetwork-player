@@ -220,6 +220,7 @@ export default function SettingsPage({ onClose, preferences, onSavePreferences }
     || draft.devOverlayEnabled !== preferences.devOverlayEnabled
     || draft.showSidebarLogo !== preferences.showSidebarLogo
     || (draft.thoriumWebUrl || '') !== (preferences.thoriumWebUrl || '')
+    || (draft.mpvLauncherPath || '') !== (preferences.mpvLauncherPath || '')
     || draftAudioTracksLayout !== currentAudioTracksLayout
     || draftVideoEpisodeLayout !== currentVideoEpisodeLayout
 
@@ -402,6 +403,7 @@ export default function SettingsPage({ onClose, preferences, onSavePreferences }
       devOverlayEnabled: draft.devOverlayEnabled,
       showSidebarLogo: draft.showSidebarLogo,
       thoriumWebUrl: (draft.thoriumWebUrl || '').trim(),
+      mpvLauncherPath: (draft.mpvLauncherPath || '').trim(),
       libraryViewLayouts: nextLayouts,
     })
   }
@@ -590,6 +592,25 @@ export default function SettingsPage({ onClose, preferences, onSavePreferences }
                 {thoriumTest.state === 'ok' && <Chip size="small" color="success" variant="outlined" label={thoriumTest.message || 'Reachable'} />}
                 {thoriumTest.state === 'error' && <Chip size="small" color="error" variant="outlined" label={thoriumTest.message || 'Not reachable'} />}
               </Box>
+            </Box>
+
+            <Box sx={{ border: '1px solid rgba(255,255,255,0.08)', borderRadius: 2, bgcolor: 'background.paper', p: { xs: 1.5, sm: 2 }, mb: { xs: 2, lg: 3 } }}>
+              <Typography variant="subtitle1" sx={{ mb: 0.5 }}>Custom mpv launcher</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                Optional path to a specific mpv, or a .cmd/.py that launches it. A .py file is started with Python. Leave blank to use the normal mpv-handler popup.
+              </Typography>
+              <TextField
+                size="small"
+                label="Launcher path"
+                placeholder="C:\Path\To\launch-mpv.cmd"
+                value={draft.mpvLauncherPath}
+                onChange={(event) => setDraft((current) => ({ ...current, mpvLauncherPath: event.target.value }))}
+                helperText="The script receives the media URL, then the title. The same values are also in MPV_MEDIA_URL and MPV_MEDIA_TITLE."
+                fullWidth
+              />
+              <Button variant="contained" onClick={handleSavePreferences} disabled={!preferencesDirty} sx={{ mt: 1.5 }}>
+                Save preferences
+              </Button>
             </Box>
 
             <Box sx={{ border: '1px solid rgba(255,255,255,0.08)', borderRadius: 2, bgcolor: 'background.paper', p: { xs: 1.5, sm: 2 }, mb: { xs: 2, lg: 3 } }}>

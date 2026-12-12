@@ -70,7 +70,11 @@ function App() {
   const lastBrowsePageRef = useRef<string>(activePage === 'settings' || activePage === 'downloads' ? 'all' : activePage)
   const isDesktopLayout = useMediaQuery(theme.breakpoints.up('md'))
 
-  const { playNow } = useExternalPlayback({ isAppleMobileOrTablet, isAndroidMobileOrTablet })
+  const { playNow } = useExternalPlayback({
+    isAppleMobileOrTablet,
+    isAndroidMobileOrTablet,
+    mpvLauncherPath: uiPreferences.mpvLauncherPath,
+  })
   const {
     downloads,
     activeDownloads,

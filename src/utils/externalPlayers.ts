@@ -79,18 +79,37 @@ export function buildAndroidMpvIntentUrl(track: Track) {
   }
 }
 
-export function buildDesktopMpvHandlerUrl(track: Track) {
+export function buildDesktopMpvHandlerUrl(track: Track, launcherPath?: string) {
   const metadata = buildExternalPlayerMetadata(track)
   const encodedUrl = encodeUrlSafeBase64(track.url)
   const queryParts = ['enqueue=append']
   if (metadata.title) queryParts.push(`v_title=${encodeUrlSafeBase64(metadata.title)}`)
+  const player = (launcherPath || '').trim()
+  if (player) queryParts.push(`player=${encodeUrlSafeBase64(player)}`)
   const query = queryParts.length > 0 ? `?${queryParts.join('&')}` : ''
   return `mpv-handler://play/${encodedUrl}/${query}`
 }
 
+export async function launchCustomMpv(track: Track, launcherPath: string) {
+  const response = await fetch('/api/launch-mpv', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      launcherPath,
+      mediaUrl: track.url,
+      title: buildExternalPlayerMetadata(track).title || '',
+    }),
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { error?: string } | null
+    throw new Error(body?.error || 'Custom mpv launcher failed.')
+  }
+}
+
 export function getPreferredExternalPlayer(
   track: Track,
-  platform: { isAppleMobileOrTablet: boolean; isAndroidMobileOrTablet: boolean }
+  platform: { isAppleMobileOrTablet: boolean; isAndroidMobileOrTablet: boolean },
+  launcherPath?: string,
 ): ExternalPlayerTarget {
   if (platform.isAppleMobileOrTablet) {
     return { href: buildVlcStreamUrl(track), appName: 'VLC' }
@@ -100,5 +119,5 @@ export function getPreferredExternalPlayer(
     return { href: buildAndroidMpvIntentUrl(track), appName: 'mpv' }
   }
 
-  return { href: buildDesktopMpvHandlerUrl(track), appName: 'mpv' }
+  return { href: buildDesktopMpvHandlerUrl(track, launcherPath), appName: 'mpv' }
 }

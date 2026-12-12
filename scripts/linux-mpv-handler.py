@@ -28,11 +28,15 @@ def read_config_value(config_path: Path, key: str) -> str:
     return ''
 
 
-def resolve_mpv_command(config_path: Path) -> list[str]:
-    configured_mpv = read_config_value(config_path, 'mpv')
-    if configured_mpv:
-        return [configured_mpv]
-    return ['mpv']
+def resolve_mpv_command(config_path: Path, player_path: str = '') -> list[str]:
+    configured_mpv = player_path.strip() or read_config_value(config_path, 'mpv')
+    if not configured_mpv:
+        return ['mpv']
+
+    player = Path(configured_mpv).expanduser()
+    if player.suffix.lower() in {'.py', '.pyw'}:
+        return ['python3', str(player)]
+    return [str(player)]
 
 
 def get_ipc_socket_path(config_path: Path) -> str:
@@ -70,8 +74,8 @@ def try_enqueue_via_ipc(ipc_socket_path: str, target_url: str, title: str) -> bo
     return False
 
 
-def build_mpv_command(target_url: str, title: str, config_path: Path) -> list[str]:
-    command = resolve_mpv_command(config_path)
+def build_mpv_command(target_url: str, title: str, config_path: Path, player_path: str = '') -> list[str]:
+    command = resolve_mpv_command(config_path, player_path)
     ipc_socket_path = get_ipc_socket_path(config_path)
 
     if ipc_socket_path:
@@ -85,7 +89,7 @@ def build_mpv_command(target_url: str, title: str, config_path: Path) -> list[st
     return command
 
 
-def parse_protocol_url(raw_url: str) -> tuple[str, str, str]:
+def parse_protocol_url(raw_url: str) -> tuple[str, str, str, str]:
     parsed = urlparse(raw_url)
     if parsed.scheme not in {'mpv-handler', 'mpv-handler-debug'}:
         raise ValueError(f'Unsupported scheme: {parsed.scheme}')
@@ -102,7 +106,10 @@ def parse_protocol_url(raw_url: str) -> tuple[str, str, str]:
     if query.get('v_title'):
         title = decode_urlsafe_base64(query['v_title'][0])
     enqueue_mode = (query.get('enqueue') or [''])[0].strip().lower()
-    return target_url, title, enqueue_mode
+    player_path = ''
+    if query.get('player'):
+        player_path = decode_urlsafe_base64(query['player'][0])
+    return target_url, title, enqueue_mode, player_path
 
 
 def main() -> int:
@@ -111,7 +118,7 @@ def main() -> int:
         return 1
 
     try:
-        target_url, title, enqueue_mode = parse_protocol_url(sys.argv[1])
+        target_url, title, enqueue_mode, player_path = parse_protocol_url(sys.argv[1])
     except Exception as error:
         print(f'Failed to parse mpv-handler URL: {error}', file=sys.stderr)
         return 1
@@ -125,7 +132,7 @@ def main() -> int:
         if try_enqueue_via_ipc(ipc_socket_path, target_url, title):
             return 0
 
-    command = build_mpv_command(target_url, title, config_path)
+    command = build_mpv_command(target_url, title, config_path, player_path)
 
     try:
         subprocess.Popen(command)

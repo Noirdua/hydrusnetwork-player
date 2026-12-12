@@ -5,6 +5,7 @@ import {
   VIDEO_URL_PATTERN,
   getPreferredExternalPlayer,
   isPlayableMediaTrack,
+  launchCustomMpv,
 } from '../utils/externalPlayers'
 import { isPdfTrack, isThoriumReadableTrack, openExternalHref, openInBrowserReader, openInThoriumReader } from '../utils/thoriumReader'
 
@@ -16,9 +17,11 @@ type MediaInfo = {
 export function useExternalPlayback({
   isAppleMobileOrTablet,
   isAndroidMobileOrTablet,
+  mpvLauncherPath = '',
 }: {
   isAppleMobileOrTablet: boolean
   isAndroidMobileOrTablet: boolean
+  mpvLauncherPath?: string
 }) {
   const mimeCacheRef = useRef<Record<string, MediaInfo>>({})
   const mimeRequestCacheRef = useRef<Record<string, Promise<MediaInfo>>>({})
@@ -79,7 +82,25 @@ export function useExternalPlayback({
       return
     }
 
-    const target = getPreferredExternalPlayer(track, { isAppleMobileOrTablet, isAndroidMobileOrTablet })
+    const launcherPath = mpvLauncherPath.trim()
+    if (launcherPath && !isAppleMobileOrTablet && !isAndroidMobileOrTablet) {
+      void launchCustomMpv(track, launcherPath).then(() => {
+        addDevLog({
+          kind: 'debug',
+          category: 'playback',
+          message: 'Opened track with custom mpv launcher',
+          details: { trackId: track.id, fileId: track.fileId, launcherPath },
+        })
+      }).catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error)
+        addDevLog({ kind: 'error', category: 'playback', message: `Custom mpv launcher failed: ${message}` })
+        const fallback = getPreferredExternalPlayer(track, { isAppleMobileOrTablet, isAndroidMobileOrTablet }, launcherPath)
+        window.location.href = fallback.href
+      })
+      return
+    }
+
+    const target = getPreferredExternalPlayer(track, { isAppleMobileOrTablet, isAndroidMobileOrTablet }, launcherPath)
     addDevLog({
       kind: 'debug',
       category: 'playback',
@@ -93,7 +114,7 @@ export function useExternalPlayback({
       }
     })
     window.location.href = target.href
-  }, [isAndroidMobileOrTablet, isAppleMobileOrTablet])
+  }, [isAndroidMobileOrTablet, isAppleMobileOrTablet, mpvLauncherPath])
 
   const fetchMediaInfo = useCallback(async (track: Track, signal?: AbortSignal): Promise<MediaInfo> => {
     try {
