@@ -38,15 +38,6 @@ export function isPlayableMediaTrack(track: Track) {
   return false
 }
 
-function encodeUrlSafeBase64(value: string) {
-  const bytes = new TextEncoder().encode(value)
-  let binary = ''
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte)
-  }
-  return btoa(binary).replace(/\//g, '_').replace(/\+/g, '-').replace(/=+$/g, '')
-}
-
 function buildIntentStringExtra(key: string, value?: string) {
   const trimmed = (value || '').trim()
   if (!trimmed) return ''
@@ -79,37 +70,61 @@ export function buildAndroidMpvIntentUrl(track: Track) {
   }
 }
 
-export function buildDesktopMpvHandlerUrl(track: Track, launcherPath?: string) {
-  const metadata = buildExternalPlayerMetadata(track)
-  const encodedUrl = encodeUrlSafeBase64(track.url)
-  const queryParts = ['enqueue=append']
-  if (metadata.title) queryParts.push(`v_title=${encodeUrlSafeBase64(metadata.title)}`)
-  const player = (launcherPath || '').trim()
-  if (player) queryParts.push(`player=${encodeUrlSafeBase64(player)}`)
-  const query = queryParts.length > 0 ? `?${queryParts.join('&')}` : ''
-  return `mpv-handler://play/${encodedUrl}/${query}`
+export const MEDEIA_EXTENSION_ID = 'mkocmimaopednlkdnfdedaaphnkhijab'
+
+type MedeiaPlayResponse = { ok?: boolean; error?: string }
+
+type ChromeRuntime = {
+  sendMessage: (
+    extensionId: string,
+    message: unknown,
+    callback: (response: MedeiaPlayResponse) => void,
+  ) => void
+  lastError?: { message?: string }
 }
 
-export async function launchCustomMpv(track: Track, launcherPath: string) {
-  const response = await fetch('/api/launch-mpv', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      launcherPath,
-      mediaUrl: track.url,
-      title: buildExternalPlayerMetadata(track).title || '',
-    }),
+function medeiaRuntime(): ChromeRuntime | null {
+  const runtime = (globalThis as { chrome?: { runtime?: ChromeRuntime } }).chrome?.runtime
+  if (!runtime || typeof runtime.sendMessage !== 'function') return null
+  return runtime
+}
+
+export async function playViaMedeiaExtension(track: Track, action: 'play' | 'queue' = 'play') {
+  const runtime = medeiaRuntime()
+  if (!runtime) {
+    throw new Error('Medeia-Macina extension is not available. Install it and open this app from localhost.')
+  }
+  const metadata = buildExternalPlayerMetadata(track)
+  const response = await new Promise<MedeiaPlayResponse>((resolve, reject) => {
+    try {
+      runtime.sendMessage(
+        MEDEIA_EXTENSION_ID,
+        {
+          type: action,
+          url: track.url,
+          title: metadata.title || track.title || '',
+        },
+        (reply) => {
+          const message = runtime.lastError?.message
+          if (message) {
+            reject(new Error(message))
+            return
+          }
+          resolve(reply || {})
+        },
+      )
+    } catch (error) {
+      reject(error instanceof Error ? error : new Error(String(error)))
+    }
   })
   if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: string } | null
-    throw new Error(body?.error || 'Custom mpv launcher failed.')
+    throw new Error(response.error || 'Medeia-Macina could not play that URL.')
   }
 }
 
 export function getPreferredExternalPlayer(
   track: Track,
   platform: { isAppleMobileOrTablet: boolean; isAndroidMobileOrTablet: boolean },
-  launcherPath?: string,
 ): ExternalPlayerTarget {
   if (platform.isAppleMobileOrTablet) {
     return { href: buildVlcStreamUrl(track), appName: 'VLC' }
@@ -119,5 +134,5 @@ export function getPreferredExternalPlayer(
     return { href: buildAndroidMpvIntentUrl(track), appName: 'mpv' }
   }
 
-  return { href: buildDesktopMpvHandlerUrl(track, launcherPath), appName: 'mpv' }
+  return { href: track.url, appName: 'Medeia-Macina' }
 }

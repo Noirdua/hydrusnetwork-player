@@ -5,7 +5,7 @@ import {
   VIDEO_URL_PATTERN,
   getPreferredExternalPlayer,
   isPlayableMediaTrack,
-  launchCustomMpv,
+  playViaMedeiaExtension,
 } from '../utils/externalPlayers'
 import { isPdfTrack, isThoriumReadableTrack, openExternalHref, openInBrowserReader, openInThoriumReader } from '../utils/thoriumReader'
 
@@ -17,7 +17,6 @@ type MediaInfo = {
 export function useExternalPlayback({
   isAppleMobileOrTablet,
   isAndroidMobileOrTablet,
-  mpvLauncherPath = '',
 }: {
   isAppleMobileOrTablet: boolean
   isAndroidMobileOrTablet: boolean
@@ -82,25 +81,22 @@ export function useExternalPlayback({
       return
     }
 
-    const launcherPath = mpvLauncherPath.trim()
-    if (launcherPath && !isAppleMobileOrTablet && !isAndroidMobileOrTablet) {
-      void launchCustomMpv(track, launcherPath).then(() => {
+    if (!isAppleMobileOrTablet && !isAndroidMobileOrTablet) {
+      void playViaMedeiaExtension(track).then(() => {
         addDevLog({
           kind: 'debug',
           category: 'playback',
-          message: 'Opened track with custom mpv launcher',
-          details: { trackId: track.id, fileId: track.fileId, launcherPath },
+          message: 'Opened track through the Medeia-Macina extension',
+          details: { trackId: track.id, fileId: track.fileId, url: track.url },
         })
       }).catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error)
-        addDevLog({ kind: 'error', category: 'playback', message: `Custom mpv launcher failed: ${message}` })
-        const fallback = getPreferredExternalPlayer(track, { isAppleMobileOrTablet, isAndroidMobileOrTablet }, launcherPath)
-        window.location.href = fallback.href
+        addDevLog({ kind: 'error', category: 'playback', message: `Medeia-Macina play failed: ${message}` })
       })
       return
     }
 
-    const target = getPreferredExternalPlayer(track, { isAppleMobileOrTablet, isAndroidMobileOrTablet }, launcherPath)
+    const target = getPreferredExternalPlayer(track, { isAppleMobileOrTablet, isAndroidMobileOrTablet })
     addDevLog({
       kind: 'debug',
       category: 'playback',
@@ -114,7 +110,7 @@ export function useExternalPlayback({
       }
     })
     window.location.href = target.href
-  }, [isAndroidMobileOrTablet, isAppleMobileOrTablet, mpvLauncherPath])
+  }, [isAndroidMobileOrTablet, isAppleMobileOrTablet])
 
   const fetchMediaInfo = useCallback(async (track: Track, signal?: AbortSignal): Promise<MediaInfo> => {
     try {

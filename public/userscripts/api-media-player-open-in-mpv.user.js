@@ -120,30 +120,31 @@
     }
   }
 
-  function buildDesktopMpvUrl(url, metadata, launcherPath) {
-    const encodedUrl = encodeUrlSafeBase64(url)
-    const queryParts = ['enqueue=append']
-    if (metadata.title) {
-      queryParts.push(`v_title=${encodeUrlSafeBase64(metadata.title)}`)
-    }
-    if (launcherPath) {
-      queryParts.push(`player=${encodeUrlSafeBase64(launcherPath)}`)
-    }
-    const query = queryParts.length > 0 ? `?${queryParts.join('&')}` : ''
-    return `mpv-handler://play/${encodedUrl}/${query}`
-  }
+  const MEDEIA_EXTENSION_ID = 'mkocmimaopednlkdnfdedaaphnkhijab'
 
-  async function launchCustomMpv(url, metadata, launcherPath) {
-    const response = await fetch('/api/launch-mpv', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        launcherPath,
-        mediaUrl: url,
-        title: metadata.title || '',
-      }),
+  function playViaMedeiaExtension(url, metadata) {
+    const runtime = globalThis.chrome && globalThis.chrome.runtime
+    if (!runtime || typeof runtime.sendMessage !== 'function') {
+      return Promise.reject(new Error('Medeia-Macina extension is not available'))
+    }
+    return new Promise((resolve, reject) => {
+      runtime.sendMessage(
+        MEDEIA_EXTENSION_ID,
+        { type: 'play', url, title: metadata.title || '' },
+        (reply) => {
+          const message = runtime.lastError && runtime.lastError.message
+          if (message) {
+            reject(new Error(message))
+            return
+          }
+          if (!reply || !reply.ok) {
+            reject(new Error((reply && reply.error) || 'Medeia-Macina could not play that URL'))
+            return
+          }
+          resolve(reply)
+        },
+      )
     })
-    if (!response.ok) throw new Error('Custom mpv launcher failed')
   }
 
   function buildAndroidMpvUrl(url, element, metadata) {
@@ -163,7 +164,7 @@
       return buildAndroidMpvUrl(url, element, metadata)
     }
 
-    return buildDesktopMpvUrl(url, metadata, getCustomMpvLauncher())
+    return url
   }
 
   function openInExternalPlayer(url, element) {
@@ -176,16 +177,12 @@
     lastOpenedAt = now
 
     const metadata = buildMediaMetadata(url, element)
-    const launcherPath = getCustomMpvLauncher()
-    if (launcherPath && !/Android/i.test(navigator.userAgent || '')) {
-      void launchCustomMpv(url, metadata, launcherPath).catch(() => {
-        location.assign(buildExternalPlayerUrl(url, metadata, element))
-      })
+    if (!/Android/i.test(navigator.userAgent || '')) {
+      void playViaMedeiaExtension(url, metadata).catch(() => {})
       return
     }
 
-    const targetUrl = buildExternalPlayerUrl(url, metadata, element)
-    location.assign(targetUrl)
+    location.assign(buildExternalPlayerUrl(url, metadata, element))
   }
 
   function shouldInterceptCurrentPage() {
