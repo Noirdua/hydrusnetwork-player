@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import { useServers, type Server } from '../context/ServersContext'
-import { Alert, Box, Button, Chip, LinearProgress, Link, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, LinearProgress, Link, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
 
 type FormatRow = { id: string; ext: string; resolution: string; size: number; vcodec: string; acodec: string }
-type Probe = { title: string; extractor: string; uploader: string; duration: number; url: string; playlist: boolean; entries: number; formats: FormatRow[] }
+type Probe = { title: string; extractor: string; uploader: string; duration: number; url: string; playlist: boolean; entries: number; formats: FormatRow[]; warning?: string }
 type RowAction = { label: string; command: string; pipe?: boolean }
 type DetailLink = { href: string; label: string }
 type DetailField = { label: string; value: string; href?: string; links?: DetailLink[] }
@@ -25,6 +25,8 @@ type ItemDetails = { title?: string; fields: DetailField[]; links?: DetailLink[]
 type ResultTable = { title?: string; columns: string[]; rows: string[][]; actions: RowAction[]; details?: ItemDetails }
 type PluginInfo = { name: string; label: string; cmdlets: string[]; instances: string[] }
 type ActionInfo = { id: string; flag: string; label: string; needs: string[] }
+type CommandArg = { name: string; type: string; required: boolean; description: string; choices: string[]; alias: string; variadic: boolean; usage: string; query_only?: boolean }
+type CommandInfo = { name: string; group: string; summary: string; usage: string; aliases: string[]; args: CommandArg[]; examples: string[] }
 
 const STORAGE_KEY = 'medeia_api_url'
 
@@ -135,6 +137,12 @@ export default function MedeiaPage() {
   const [instance, setInstance] = useState('rpi')
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const [actions, setActions] = useState<ActionInfo[]>([])
+  const [commands, setCommands] = useState<CommandInfo[]>([])
+  const [builderName, setBuilderName] = useState('')
+  const [builderValues, setBuilderValues] = useState<Record<string, string>>({})
+  const [builderFlags, setBuilderFlags] = useState<Record<string, boolean>>({})
+  const [builderExtra, setBuilderExtra] = useState('')
+  const [builderSelection, setBuilderSelection] = useState('')
   const [action, setAction] = useState('search')
   const [plugin, setPlugin] = useState('hydrusnetwork')
   const [query, setQuery] = useState('')
@@ -165,6 +173,7 @@ export default function MedeiaPage() {
     const pluginList: PluginInfo[] = Array.isArray(catalog.plugins) ? catalog.plugins : []
     setPlugins(pluginList)
     setActions(Array.isArray(catalog.actions) ? catalog.actions : [])
+    setCommands(Array.isArray(catalog.commands) ? catalog.commands : [])
     const findInstances = (name: string) => pluginList.find((item) => item.name === name)?.instances || []
     setInstance((current) => {
       const list = findInstances(plugin)
@@ -194,6 +203,29 @@ export default function MedeiaPage() {
       setOnline(false)
       setError(err instanceof Error ? err.message : String(err))
     })
+  }
+
+  async function stopApi() {
+    if (!window.confirm('Stop the Medeia API server?')) return
+    setError('')
+    try {
+      const response = await fetch(`${apiUrl.replace(/\/+$/, '')}/shutdown`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(token ? { 'X-Medeia-Token': token } : {}),
+        },
+        body: '{}',
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data.ok === false) {
+        throw new Error(data.error || `Stop failed (${response.status})`)
+      }
+      setOnline(false)
+      setJob(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
   }
 
   function instancesFor(name: string) {
@@ -342,6 +374,52 @@ export default function MedeiaPage() {
     }
   }
 
+  const builderInfo = commands.find((item) => item.name === builderName) || null
+  const builderArgs = (builderInfo?.args || []).filter((arg) => !arg.query_only)
+
+  function selectBuilderCommand(name: string) {
+    setBuilderName(name)
+    setBuilderValues({})
+    setBuilderFlags({})
+    setBuilderExtra('')
+  }
+
+  function builtFromBuilder() {
+    if (!builderInfo) return ''
+    const quoted = (value: string) => `"${value.replace(/"/g, '')}"`
+    const parts: string[] = [builderInfo.name]
+    for (const arg of builderArgs) {
+      const token = `-${String(arg.name).replace(/^-+/, '')}`
+      if (String(arg.type).toLowerCase() === 'flag') {
+        if (builderFlags[arg.name]) parts.push(token)
+        continue
+      }
+      const value = String(builderValues[arg.name] || '').trim()
+      if (value) parts.push(token, quoted(value))
+    }
+    if (builderExtra.trim()) parts.push(builderExtra.trim())
+    const body = parts.join(' ')
+    const selection = builderSelection.trim()
+    if (!selection) return body
+    return selection.endsWith('|') ? `${selection} ${body}` : `${selection} | ${body}`
+  }
+
+  async function runBuilt() {
+    const built = builtFromBuilder()
+    if (!built) return
+    setCommand(built)
+    setBusy('run')
+    setError('')
+    try {
+      const start = await postApi(apiUrl, '/run', { command: built }, token)
+      await awaitJob(start as JobSnapshot)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy('')
+    }
+  }
+
   async function runCommand() {
     setBusy('run')
     setError('')
@@ -368,7 +446,7 @@ export default function MedeiaPage() {
     <Box sx={{ p: 2, maxWidth: 1100 }}>
       <Typography variant="h5" sx={{ mb: 1 }}>Medeia</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Talks to the Medeia API plugin. Enable it on the server with plugin.api.enabled, then use the host and port here.
+        Talks to the Medeia API plugin. Enable it on the server with plugin.api.enabled and keep it running with <code>python -m plugins.api</code> (no REPL window needed), then use the host and port here.
       </Typography>
       {error ? <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert> : null}
       <Paper sx={{ p: 2, mb: 2 }}>
@@ -376,6 +454,7 @@ export default function MedeiaPage() {
           <TextField size="small" label="API URL" value={apiUrl} onChange={(event) => setApiUrl(event.target.value)} fullWidth />
           <TextField size="small" label="Token" value={token} onChange={(event) => setToken(event.target.value)} sx={{ minWidth: 180 }} />
           <Button variant="outlined" onClick={saveConnection}>Connect</Button>
+          <Button variant="outlined" color="error" onClick={stopApi} disabled={!online}>Stop API</Button>
         </Stack>
         <Typography variant="caption" color={online ? 'success.main' : 'text.secondary'}>
           {online ? `Connected. ${plugins.length} plugins.${authRequired ? ' Token required.' : ''}` : 'Not connected. Start Medeia with the API plugin enabled, then Connect.'}
@@ -417,6 +496,7 @@ export default function MedeiaPage() {
               ))}
             </TableBody>
           </Table>
+          {probe.warning ? <Alert severity="warning" sx={{ mt: 1.5 }}>{probe.warning}</Alert> : null}
           {probe.formats?.length ? (
             <Table size="small" sx={{ mt: 2 }}>
               <TableHead>
@@ -445,6 +525,113 @@ export default function MedeiaPage() {
           ) : null}
         </Paper>
       ) : null}
+      <Paper sx={{ p: 2, mb: 2 }}>
+        <Typography variant="subtitle1" sx={{ mb: 0.5 }}>Command builder</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          Build any CLI cmdlet with its options; Use command copies it into the pipeline box.
+        </Typography>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1}>
+          <TextField select size="small" label="Command" value={builderName} onChange={(event) => selectBuilderCommand(event.target.value)} sx={{ minWidth: 280 }}>
+            <MenuItem value="">Choose a command…</MenuItem>
+            {commands.map((item) => (
+              <MenuItem key={item.name} value={item.name}>
+                {item.name}{item.summary ? ` — ${item.summary}` : ''}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            size="small"
+            label="Pipe selection (optional)"
+            placeholder="@1 |"
+            value={builderSelection}
+            onChange={(event) => setBuilderSelection(event.target.value)}
+            sx={{ minWidth: 180 }}
+          />
+        </Stack>
+        {builderInfo ? (
+          <>
+            <Typography variant="body2" sx={{ mt: 1.5 }}>{builderInfo.summary}</Typography>
+            {builderInfo.usage ? (
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontFamily: 'monospace', wordBreak: 'break-all' }}>
+                {builderInfo.usage}
+              </Typography>
+            ) : null}
+            {builderArgs.length ? (
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5, mt: 1.5 }}>
+                {builderArgs.map((arg) => {
+                  const key = arg.name
+                  const label = `${String(key).replace(/^-+/, '')}${arg.required ? ' *' : ''}${arg.variadic ? ' (list)' : ''}`
+                  if (String(arg.type).toLowerCase() === 'flag') {
+                    return (
+                      <FormControlLabel
+                        key={key}
+                        control={
+                          <Checkbox
+                            size="small"
+                            checked={Boolean(builderFlags[key])}
+                            onChange={(event) => setBuilderFlags((prev) => ({ ...prev, [key]: event.target.checked }))}
+                          />
+                        }
+                        label={label}
+                      />
+                    )
+                  }
+                  if (arg.choices?.length) {
+                    return (
+                      <TextField
+                        key={key}
+                        select
+                        size="small"
+                        label={label}
+                        value={builderValues[key] || ''}
+                        onChange={(event) => setBuilderValues((prev) => ({ ...prev, [key]: event.target.value }))}
+                        helperText={arg.description}
+                      >
+                        <MenuItem value="">(none)</MenuItem>
+                        {arg.choices.map((choice) => <MenuItem key={choice} value={choice}>{choice}</MenuItem>)}
+                      </TextField>
+                    )
+                  }
+                  return (
+                    <TextField
+                      key={key}
+                      size="small"
+                      label={label}
+                      value={builderValues[key] || ''}
+                      onChange={(event) => setBuilderValues((prev) => ({ ...prev, [key]: event.target.value }))}
+                      helperText={arg.description}
+                      multiline={key === 'query'}
+                      minRows={key === 'query' ? 2 : undefined}
+                    />
+                  )
+                })}
+              </Box>
+            ) : null}
+            <TextField
+              size="small"
+              label="Extra arguments"
+              placeholder='quoted positional values or flags'
+              value={builderExtra}
+              onChange={(event) => setBuilderExtra(event.target.value)}
+              sx={{ mt: 1.5 }}
+              fullWidth
+              helperText="Appended verbatim, e.g. a tag list or leaf command value."
+            />
+            {builderInfo.examples?.length ? (
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, wordBreak: 'break-all' }}>
+                Examples: {builderInfo.examples.slice(0, 3).join('   •   ')}
+              </Typography>
+            ) : null}
+            <Box component="pre" sx={{ mt: 1.5, mb: 0, p: 1, bgcolor: 'action.hover', fontSize: 12, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+              {builtFromBuilder()}
+            </Box>
+            <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+              <Button variant="outlined" onClick={() => setCommand(builtFromBuilder())} disabled={!builtFromBuilder()}>Use command</Button>
+              <Button variant="contained" onClick={() => void runBuilt()} disabled={!online || !builtFromBuilder() || busy === 'run'}>Run</Button>
+            </Stack>
+          </>
+        ) : null}
+      </Paper>
       <Paper sx={{ p: 2 }}>
         <TextField label="CLI pipeline" value={command || builtCommand()} onChange={(event) => setCommand(event.target.value)} fullWidth multiline minRows={2} sx={{ mb: 1 }} />
         <Button variant="contained" onClick={runCommand} disabled={!online || !(command || builtCommand()) || busy === 'run'}>
