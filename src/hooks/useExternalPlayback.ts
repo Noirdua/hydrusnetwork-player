@@ -92,6 +92,7 @@ export function useExternalPlayback({
       }).catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error)
         addDevLog({ kind: 'error', category: 'playback', message: `Medeia-Macina play failed: ${message}` })
+        window.alert(message)
       })
       return
     }

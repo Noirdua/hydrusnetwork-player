@@ -90,36 +90,39 @@ function medeiaRuntime(): ChromeRuntime | null {
 }
 
 export async function playViaMedeiaExtension(track: Track, action: 'play' | 'queue' = 'play') {
-  const runtime = medeiaRuntime()
-  if (!runtime) {
-    throw new Error('Medeia-Macina extension is not available. Install it and open this app from localhost.')
-  }
   const metadata = buildExternalPlayerMetadata(track)
-  const response = await new Promise<MedeiaPlayResponse>((resolve, reject) => {
+  const message = {
+    type: action,
+    url: track.url,
+    title: metadata.title || track.title || '',
+  }
+  const runtime = medeiaRuntime()
+  let response: MedeiaPlayResponse | null = null
+  if (runtime) {
     try {
-      runtime.sendMessage(
-        MEDEIA_EXTENSION_ID,
-        {
-          type: action,
-          url: track.url,
-          title: metadata.title || track.title || '',
-        },
-        (reply) => {
-          const message = runtime.lastError?.message
-          if (message) {
-            reject(new Error(message))
+      response = await new Promise<MedeiaPlayResponse>((resolve, reject) => {
+        runtime.sendMessage(MEDEIA_EXTENSION_ID, message, (reply) => {
+          const error = runtime.lastError?.message
+          if (error) {
+            reject(new Error(error))
             return
           }
           resolve(reply || {})
-        },
-      )
-    } catch (error) {
-      reject(error instanceof Error ? error : new Error(String(error)))
+        })
+      })
+    } catch {
+      response = null
     }
-  })
-  if (!response.ok) {
-    throw new Error(response.error || 'Medeia-Macina could not play that URL.')
   }
+  if (response?.ok) return
+  // A page hosted on another machine cannot message the extension. The protocol
+  // handler runs on this computer and starts mpv here.
+  const href = `medeia-macina://play?action=${encodeURIComponent(message.type)}&title=${encodeURIComponent(message.title)}&url=${encodeURIComponent(message.url)}`
+  const frame = document.createElement('iframe')
+  frame.hidden = true
+  frame.src = href
+  document.body.appendChild(frame)
+  window.setTimeout(() => frame.remove(), 1500)
 }
 
 export function getPreferredExternalPlayer(

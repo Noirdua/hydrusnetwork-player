@@ -597,7 +597,7 @@ export default function SettingsPage({ onClose, preferences, onSavePreferences }
             <Box sx={{ border: '1px solid rgba(255,255,255,0.08)', borderRadius: 2, bgcolor: 'background.paper', p: { xs: 1.5, sm: 2 }, mb: { xs: 2, lg: 3 } }}>
               <Typography variant="subtitle1" sx={{ mb: 0.5 }}>Desktop playback</Typography>
               <Typography variant="body2" color="text.secondary">
-                Desktop play sends the file URL to the Medeia-Macina extension, which opens it in mpv. Install that extension and open this app from localhost. Phone and tablet playback still uses the device player.
+                Desktop play opens mpv on this computer through the medeia-macina:// handler, even when this page is hosted on another machine. Re-run scripts/install-host.ps1 on this computer once so the handler is registered, then allow the browser prompt. Phone and tablet playback still uses the device player.
               </Typography>
             </Box>
 
