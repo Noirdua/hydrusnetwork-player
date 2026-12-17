@@ -13,3 +13,4 @@ __pycache__/
 /.kilo/
 .readium-catalog.json
 .readium-sources.json
+medeia.local.json
