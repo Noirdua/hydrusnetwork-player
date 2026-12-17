@@ -115,9 +115,9 @@ export async function playViaMedeiaExtension(track: Track, action: 'play' | 'que
     }
   }
   if (response?.ok) return
-  // A page hosted on another machine cannot message the extension. The protocol
-  // handler runs on this computer and starts mpv here.
-  const href = `medeia-macina://play?action=${encodeURIComponent(message.type)}&title=${encodeURIComponent(message.title)}&url=${encodeURIComponent(message.url)}`
+  // One token, no "&", so Windows does not split the Hydrus URL query off the command.
+  const payload = btoa(unescape(encodeURIComponent(JSON.stringify(message)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
+  const href = `medeia-macina://play/${payload}`
   const frame = document.createElement('iframe')
   frame.hidden = true
   frame.src = href
