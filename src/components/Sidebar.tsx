@@ -15,6 +15,7 @@ import type { MediaSection } from '../types'
 import { browsePageId, getSectionSubgroups } from '../pages/library/libraryConfig'
 
 export const drawerWidth = 240
+export const MEDEIA_GUI_URL = import.meta.env.VITE_MEDEIA_GUI_URL || `${window.location.protocol}//${window.location.hostname}:5174`
 
 type NavItem = {
   id: MediaSection | 'downloads' | 'medeia'
@@ -89,7 +90,14 @@ export default function Sidebar({
             <Box key={it.id}>
               <ListItemButton
                 selected={!it.children?.length && activeId === it.id}
-                onClick={() => handleNavigate(it.children?.length && it.id !== 'downloads' && it.id !== 'medeia' ? browsePageId(it.id) : it.id)}
+                onClick={() => {
+                  if (it.id === 'medeia') {
+                    window.open(MEDEIA_GUI_URL, '_blank', 'noopener,noreferrer')
+                    onMobileClose?.()
+                    return
+                  }
+                  handleNavigate(it.children?.length && it.id !== 'downloads' ? browsePageId(it.id) : it.id)
+                }}
                 sx={{
                   borderRadius: 1.5,
                   mb: 0.5,

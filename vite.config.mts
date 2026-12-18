@@ -2,7 +2,6 @@ import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
 import { createReadiumMiddleware } from './scripts/readiumStreamer.mjs'
 import { createLaunchMpvMiddleware } from './scripts/launchMpv.mjs'
-import { createMedeiaMiddleware } from './scripts/medeiaApi.mjs'
 
 function buildHydrusProxy(target: string): Record<string, ProxyOptions> {
   const normalizedTarget = target.replace(/\/+$/, '')
@@ -36,12 +35,10 @@ export default defineConfig(({ mode }) => {
       {
         name: 'readium-streamer',
         configureServer(server) {
-          server.middlewares.use(createMedeiaMiddleware())
           server.middlewares.use(createLaunchMpvMiddleware())
           server.middlewares.use(createReadiumMiddleware())
         },
         configurePreviewServer(server) {
-          server.middlewares.use(createMedeiaMiddleware())
           server.middlewares.use(createLaunchMpvMiddleware())
           server.middlewares.use(createReadiumMiddleware())
         },

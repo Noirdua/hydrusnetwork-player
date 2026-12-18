@@ -22,7 +22,6 @@ import { getDevicePlatform } from './utils/devicePlatform'
 const devicePlatform = getDevicePlatform()
 
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
-const MedeiaPage = lazy(() => import('./pages/MedeiaPage'))
 const DevErrorPanel = lazy(() => import('./components/DevErrorPanel'))
 
 function getInitialActivePage(): MediaSection | 'settings' | 'downloads' {
@@ -45,7 +44,7 @@ function ServerPresenceGuard({ activePage, onRequireSettings }: { activePage: st
   const hasServers = servers.length > 0
 
   useEffect(() => {
-    if (!hasServers && activePage !== 'settings' && activePage !== 'medeia') {
+    if (!hasServers && activePage !== 'settings') {
       onRequireSettings()
     }
     if (!hasServers) {
@@ -68,7 +67,7 @@ function App() {
   const theme = useMemo(() => createAppTheme(uiPreferences.appTheme), [uiPreferences.appTheme])
   const { isAppleMobileOrTablet, isAndroidMobileOrTablet } = devicePlatform
 
-  const lastBrowsePageRef = useRef<string>(activePage === 'settings' || activePage === 'downloads' || activePage === 'medeia' ? 'all' : activePage)
+  const lastBrowsePageRef = useRef<string>(activePage === 'settings' || activePage === 'downloads' ? 'all' : activePage)
   const isDesktopLayout = useMediaQuery(theme.breakpoints.up('md'))
 
   const { playNow } = useExternalPlayback({
@@ -113,7 +112,6 @@ function App() {
   const handleSidebarNavigate = useCallback((id: string) => {
     if (id === 'settings') setActivePage('settings')
     else if (id === 'downloads') setActivePage('downloads')
-    else if (id === 'medeia') setActivePage('medeia')
     else if (parseBrowsePage(id)) setActivePage(id)
 
     if (!isDesktopLayout) {
@@ -133,8 +131,8 @@ function App() {
             onToggleSidebar={toggleSidebar}
             searchQuery={libraryQuery}
             onSearchQueryChange={setLibraryQuery}
-            searchDisabled={activePage === 'settings' || activePage === 'downloads' || activePage === 'medeia'}
-            itemCount={activePage === 'settings' || activePage === 'downloads' || activePage === 'medeia' ? null : libraryItemCount}
+            searchDisabled={activePage === 'settings' || activePage === 'downloads'}
+            itemCount={activePage === 'settings' || activePage === 'downloads' ? null : libraryItemCount}
           />
 
           <Box sx={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
@@ -158,12 +156,6 @@ function App() {
                     />
                   </Suspense>
                 )
-                : activePage === 'medeia'
-                  ? (
-                    <Suspense fallback={null}>
-                      <MedeiaPage />
-                    </Suspense>
-                  )
                 : activePage === 'downloads'
                   ? (
                     <DownloadsPage
